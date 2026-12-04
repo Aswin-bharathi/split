@@ -132,6 +132,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(body)
     }),
+  updateCategory: (oldName: string, newName: string) =>
+    request<{ category: { id: string; name: string; type: string }; oldName: string; newName: string }>(
+      `/categories/${encodeURIComponent(oldName)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ name: newName })
+      }
+    ),
+  deleteCategory: (name: string) =>
+    request<{ ok: boolean; name: string }>(`/categories/${encodeURIComponent(name)}`, {
+      method: 'DELETE'
+    }),
   updateBudget: (groupId: string, budgetLimit: number) =>
     request<{ group: import('./types').Group & { budgetLimit: number } }>(`/groups/${groupId}/budget`, {
       method: 'PATCH',

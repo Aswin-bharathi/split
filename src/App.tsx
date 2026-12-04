@@ -1,5 +1,6 @@
 import {
   Calculator,
+  Check,
   ChevronLeft,
   ChevronRight,
   ClipboardList,
@@ -11,11 +12,13 @@ import {
   LogOut,
   Moon,
   MoreHorizontal,
+  Pencil,
   PieChart as PieIcon,
   Plus,
   RefreshCw,
   Sun,
   Tag,
+  Trash2,
   Undo2,
   WalletCards,
   X
@@ -469,6 +472,9 @@ export default function App() {
                       })
                     }
                     onCategoryClick={filterByCategory}
+                    onUpdateCategory={(oldName, newName) => runAction(() => state.updateCategory(oldName, newName))}
+                    onDeleteCategory={(name) => runAction(() => state.deleteCategory(name))}
+                    saving={saving}
                     onAddExpense={() => openEntry()}
                   />
                 )}
@@ -1126,13 +1132,18 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
 }
 
 function CategoriesScreen({
-  categoryTotals, expenses, members, expenseCategories, newCategoryName, onNewCategoryName, onAddCategory, onCategoryClick, onAddExpense
+  categoryTotals, expenses, members, expenseCategories, newCategoryName, onNewCategoryName, onAddCategory,
+  onUpdateCategory, onDeleteCategory, onCategoryClick, onAddExpense, saving
 }: {
   categoryTotals: { category: Category; amount: number }[]; expenses: Expense[];
   members: ReturnType<typeof useSplitNestStore.getState>['members']; expenseCategories: string[];
   newCategoryName: string; onNewCategoryName: (v: string) => void; onAddCategory: () => void;
-  onCategoryClick: (category: string) => void; onAddExpense: () => void;
+  onUpdateCategory: (oldName: string, newName: string) => Promise<void> | void;
+  onDeleteCategory: (name: string) => Promise<void> | void;
+  onCategoryClick: (category: string) => void; onAddExpense: () => void; saving: boolean;
 }) {
+  const [editingCategory, setEditingCategory] = useState<string | null>(null);
+  const [editingName, setEditingName] = useState('');
   const categoriesWithTotals = expenseCategories.map((category) => ({
     category,
     amount: categoryTotals.find((item) => item.category === category)?.amount ?? 0
@@ -1210,10 +1221,95 @@ function CategoriesScreen({
           </div>
         </div>
       )}
-      <div className="grid gap-3 rounded-xl border-2 border-line p-4">
+      <div className="grid gap-3 rounded-xl border-2 border-line bg-surface p-4">
         <input className="my-input" placeholder="New category name" value={newCategoryName} onChange={(event) => onNewCategoryName(event.target.value)} />
-        <button className="my-btn py-3 text-xl" onClick={onAddCategory}>ADD CATEGORY</button>
+        <button className="my-btn py-3 text-xl" disabled={saving} onClick={onAddCategory}>ADD CATEGORY</button>
       </div>
+      {categoriesWithTotals.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
+          <h3 className="mb-3 text-lg font-bold text-ink">All Categories ({categoriesWithTotals.length})</h3>
+          <div className="divide-y divide-line">
+            {categoriesWithTotals.map((entry) => {
+              const isEditing = editingCategory === entry.category;
+              return (
+                <div key={entry.category} className="flex items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                  {isEditing ? (
+                    <div className="flex flex-1 items-center gap-2">
+                      <input
+                        type="text"
+                        className="my-input min-h-10 flex-1 py-1.5 text-sm"
+                        value={editingName}
+                        onChange={(event) => setEditingName(event.target.value)}
+                        autoFocus
+                      />
+                      <button
+                        type="button"
+                        className="expense-action-btn text-positive"
+                        title="Save category"
+                        disabled={saving || !editingName.trim()}
+                        onClick={async () => {
+                          const trimmed = editingName.trim();
+                          if (!trimmed) return;
+                          await onUpdateCategory(entry.category, trimmed);
+                          setEditingCategory(null);
+                          setEditingName('');
+                        }}
+                      >
+                        <Check size={14} />
+                      </button>
+                      <button
+                        type="button"
+                        className="expense-action-btn"
+                        title="Cancel"
+                        onClick={() => {
+                          setEditingCategory(null);
+                          setEditingName('');
+                        }}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
+                  ) : (
+                    <>
+                      <button
+                        type="button"
+                        className="flex min-w-0 flex-1 items-center justify-between gap-2 text-left"
+                        onClick={() => onCategoryClick(entry.category)}
+                      >
+                        <span className="truncate font-semibold text-ink">{entry.category}</span>
+                        <span className="shrink-0 text-sm font-medium text-inkMuted">{currency.format(entry.amount)}</span>
+                      </button>
+                      <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                          type="button"
+                          className="expense-action-btn"
+                          title="Edit category"
+                          disabled={saving}
+                          onClick={() => {
+                            setEditingCategory(entry.category);
+                            setEditingName(entry.category);
+                          }}
+                        >
+                          <Pencil size={13} />
+                        </button>
+                        <button
+                          type="button"
+                          className="expense-action-btn text-negative hover:border-negative/50"
+                          title="Delete category"
+                          disabled={saving}
+                          onClick={() => onDeleteCategory(entry.category)}
+                        >
+                          <Trash2 size={13} />
+                        </button>
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
       <button className="my-btn mx-auto flex items-center gap-2 px-5 py-3 text-[clamp(1.1rem,5vw,1.5rem)] sm:px-8 sm:py-4" onClick={onAddExpense}>
         <Plus /> ADD EXPENSE
       </button>

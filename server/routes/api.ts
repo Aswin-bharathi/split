@@ -497,6 +497,53 @@ apiRouter.post('/categories', requireAuth, async (req, res) => {
   }
 });
 
+apiRouter.patch('/categories/:name', requireAuth, async (req, res) => {
+  try {
+    const oldName = decodeURIComponent(String(req.params.name)).trim();
+    const newName = String((req.body as { name?: string }).name ?? '').trim();
+    if (!oldName || !newName) {
+      res.status(400).json({ error: 'Category name is required.' });
+      return;
+    }
+    if (oldName !== newName) {
+      const duplicate = await Category.findOne({ name: newName }).lean();
+      if (duplicate) {
+        res.status(400).json({ error: 'A category with this name already exists.' });
+        return;
+      }
+    }
+    const updated = await Category.findOneAndUpdate(
+      { name: oldName, type: 'expense' },
+      { $set: { name: newName } },
+      { new: true }
+    ).lean();
+    if (!updated) {
+      res.status(404).json({ error: 'Category not found.' });
+      return;
+    }
+    await Expense.updateMany({ category: oldName }, { $set: { category: newName } });
+    res.json({ category: updated, oldName, newName });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update category' });
+  }
+});
+
+apiRouter.delete('/categories/:name', requireAuth, async (req, res) => {
+  try {
+    const name = decodeURIComponent(String(req.params.name)).trim();
+    const deleted = await Category.deleteOne({ name, type: 'expense' });
+    if (deleted.deletedCount === 0) {
+      res.status(404).json({ error: 'Category not found.' });
+      return;
+    }
+    res.json({ ok: true, name });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to delete category' });
+  }
+});
+
 apiRouter.patch('/groups/:groupId/budget', requireAdmin, async (req, res) => {
   try {
     const { budgetLimit } = req.body as { budgetLimit: number };

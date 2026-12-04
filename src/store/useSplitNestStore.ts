@@ -63,6 +63,8 @@ type SplitNestState = {
   markSettlementPartial: (from: string, to: string, amount: number, periodKey: string) => Promise<void>;
   undoSettlement: (recordId: string) => Promise<void>;
   addCategory: (name: string, type?: 'expense' | 'income') => Promise<void>;
+  updateCategory: (oldName: string, newName: string) => Promise<void>;
+  deleteCategory: (name: string) => Promise<void>;
   clearError: () => void;
 };
 
@@ -308,6 +310,21 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
         ? s
         : { expenseCategories: [...s.expenseCategories, category.name] };
     });
+  },
+
+  updateCategory: async (oldName, newName) => {
+    const { oldName: prev, newName: next } = await api.updateCategory(oldName, newName);
+    set((s) => ({
+      expenseCategories: s.expenseCategories.map((c) => (c === prev ? next : c)),
+      expenses: s.expenses.map((e) => (e.category === prev ? { ...e, category: next } : e))
+    }));
+  },
+
+  deleteCategory: async (name) => {
+    await api.deleteCategory(name);
+    set((s) => ({
+      expenseCategories: s.expenseCategories.filter((c) => c !== name)
+    }));
   }
 }));
 
