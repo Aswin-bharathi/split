@@ -51,7 +51,7 @@ const valuesForMethod = (method: SplitMethod, members: Member[], amount: number)
       acc[member.id] = String(members.length - index);
       return acc;
     }
-    acc[member.id] = index === 0 ? '4' : '2';
+    acc[member.id] = index === 0 ? '1' : '1';
     return acc;
   }, {});
 
@@ -187,57 +187,56 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
   };
 
   return (
-    <section id="expense-entry" className="min-h-screen overflow-hidden bg-[#3f3f3e] text-[#fff9bf] sm:rounded-[24px] sm:border sm:border-[#b8b493]/70 sm:shadow-lg">
-      <div className="flex items-center justify-between px-4 py-4 text-base font-semibold sm:text-lg">
-        <button className="flex items-center gap-2 text-[#ffd400]" onClick={cancel}>
-          <X size={24} /> CANCEL
+    <section id="expense-entry" className="min-h-screen overflow-hidden bg-surface text-ink sm:rounded-2xl sm:border sm:border-line sm:shadow-xl">
+      <div className="flex items-center justify-between border-b border-line px-4 py-4 text-sm font-semibold sm:px-5 sm:text-base">
+        <button className="flex items-center gap-1.5 text-inkMuted transition hover:text-ink" onClick={cancel}>
+          <X size={20} /> CANCEL
         </button>
-        <button className="flex items-center gap-2 text-[#ffd400]" onClick={submit} disabled={amount <= 0 || saving || !category}>
-          <Check size={24} /> {saving ? 'SAVING...' : 'SAVE'}
+        <span className="text-xs font-bold uppercase tracking-wider text-inkMuted">
+          {editingExpense ? 'EDIT EXPENSE' : 'ADD EXPENSE'}
+        </span>
+        <button className="flex items-center gap-1.5 text-brandText transition hover:opacity-80 disabled:opacity-40" onClick={submit} disabled={amount <= 0 || saving || !category}>
+          <Check size={20} /> {saving ? 'SAVING...' : 'SAVE'}
         </button>
       </div>
 
-      <div className="px-3 pb-2 text-center text-sm font-semibold tracking-wide text-[#fff9bf] sm:px-5">
-        ADD EXPENSE
-      </div>
-
-      <div className="grid gap-3 px-3 pb-4 sm:px-4">
+      <div className="grid gap-3 p-3 sm:p-4">
         <input
-          className="rounded-2xl border-2 border-[#b8b493] bg-transparent px-4 py-3 text-lg font-semibold outline-none placeholder:text-[#d8d4b4]/60 sm:text-xl"
+          className="rounded-xl border border-lineStrong bg-surface2/60 px-4 py-3 text-base font-semibold text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:text-lg"
           placeholder="Expense title"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
         />
         <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
           <label className="expense-select">
-            <UserRound size={21} />
+            <UserRound size={19} className="text-inkMuted" />
             <select value={paidBy} onChange={(event) => setPaidBy(event.target.value)}>
               {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
             </select>
           </label>
           <label className="expense-select">
-            <Tag size={21} />
+            <Tag size={19} className="text-inkMuted" />
             {categories.length > 0 ? (
               <select value={category} onChange={(event) => changeCategory(event.target.value as Category)}>
                 {categories.map((item) => <option key={item} value={item}>{item}</option>)}
               </select>
             ) : (
-              <span className="text-sm text-[#ff8667]">Add a category first</span>
+              <span className="text-sm text-negative">Add a category first</span>
             )}
           </label>
         </div>
         <textarea
-          className="min-h-20 rounded-2xl border-2 border-[#b8b493] bg-[#4b4b40] px-4 py-3 text-base text-slate-100 outline-none placeholder:text-slate-300 sm:min-h-24 sm:text-lg"
+          className="min-h-20 rounded-xl border border-lineStrong bg-surface2/60 px-4 py-3 text-sm text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:min-h-24 sm:text-base"
           placeholder="Add notes"
           value={notes}
           onChange={(event) => setNotes(event.target.value)}
         />
-        <div className="rounded-2xl border-2 border-[#b8b493] px-4 py-4">
+        <div className="rounded-xl border border-lineStrong bg-surface2/40 px-4 py-3.5">
           <div className="flex items-center justify-between gap-3">
-            <span className="flex items-center gap-2 text-sm text-[#d8d4b4]"><CircleDollarSign size={18} /> Amount</span>
+            <span className="flex items-center gap-2 text-sm font-medium text-inkMuted"><CircleDollarSign size={18} /> Amount</span>
             <div className="flex items-center gap-3">
-              <span className="max-w-[12rem] truncate text-[clamp(2.5rem,13vw,3rem)] font-semibold">{amountText}</span>
-              <button className="rounded-xl border-2 border-[#fff9bf] p-1" onClick={clearAmount}><X size={18} /></button>
+              <span className="max-w-[12rem] truncate text-[clamp(2.25rem,11vw,2.75rem)] font-bold tabular-nums text-ink">{amountText}</span>
+              <button className="rounded-lg border border-lineStrong bg-surface p-1.5 text-inkMuted hover:text-ink" onClick={clearAmount}><X size={16} /></button>
             </div>
           </div>
         </div>
@@ -246,8 +245,10 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
           {keypad.map((key) => (
             <button
               key={key}
-              className={`grid h-12 place-items-center rounded-lg border-2 border-[#b8b493] text-xl font-semibold sm:h-14 sm:text-2xl ${
-                ['+', '-', '×', '÷', '='].includes(key) ? 'bg-[#b8b493] text-[#3f3f3e]' : 'bg-[#3f3f3e] text-[#fff9bf]'
+              className={`grid h-12 place-items-center rounded-xl border text-lg font-semibold transition sm:h-14 sm:text-xl ${
+                ['+', '-', '×', '÷', '='].includes(key)
+                  ? 'border-brand/30 bg-brandSoft text-brandText hover:bg-brand hover:text-white'
+                  : 'border-line bg-surface2/70 text-ink hover:border-lineStrong'
               }`}
               onClick={() => pressKey(key)}
             >
@@ -256,20 +257,20 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
           ))}
         </div>
 
-        <div className="grid gap-3 rounded-2xl border-2 border-[#b8b493] p-3">
+        <div className="grid gap-3 rounded-xl border border-lineStrong bg-surface2/40 p-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className="flex items-center gap-2 font-semibold"><Calculator size={18} /> Split</span>
-            <select className="rounded-xl bg-[#4b4b40] px-3 py-2 outline-none" value={splitMethod} onChange={(event) => changeMethod(event.target.value as SplitMethod)}>
+            <span className="flex items-center gap-2 text-sm font-semibold text-ink"><Calculator size={18} className="text-brandText" /> Split</span>
+            <select className="rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-sm font-medium text-ink outline-none" value={splitMethod} onChange={(event) => changeMethod(event.target.value as SplitMethod)}>
               {methods.map((method) => <option key={method} value={method}>{method}</option>)}
             </select>
           </div>
           {splitMethod !== 'equal' && (
             <div className="grid gap-2">
               {members.map((member) => (
-                <label key={member.id} className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 text-sm text-[#d8d4b4] sm:grid-cols-[1fr_96px]">
+                <label key={member.id} className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 text-sm text-inkMuted sm:grid-cols-[1fr_96px]">
                   <span className="truncate">{memberName(members, member.id)}</span>
                   <input
-                    className="rounded-xl border border-[#b8b493] bg-transparent px-3 py-2 text-right text-[#fff9bf] outline-none"
+                    className="rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-right text-ink outline-none focus:border-brand"
                     inputMode="decimal"
                     value={memberValues[member.id] ?? ''}
                     onChange={(event) => setMemberValues((current) => ({ ...current, [member.id]: event.target.value }))}
@@ -278,12 +279,11 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
               ))}
             </div>
           )}
-          <p className="flex items-center gap-2 text-sm text-[#d8d4b4]"><NotebookText size={16} /> {splitHint}</p>
+          <p className="flex items-center gap-2 text-xs text-inkMuted sm:text-sm"><NotebookText size={16} /> {splitHint}</p>
         </div>
 
-        <div className="grid grid-cols-2 divide-x divide-[#b8b493] text-center text-base font-semibold sm:text-xl">
-          <input className="bg-transparent py-2 text-center outline-none" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
-          <span className="py-2">{new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}</span>
+        <div className="rounded-xl border border-line bg-surface2/40 text-center text-sm font-semibold text-ink sm:text-base">
+          <input className="w-full bg-transparent py-2.5 text-center outline-none" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
         </div>
       </div>
     </section>

@@ -28,18 +28,18 @@ export function PeriodFilter({ mode, onChange, open, onToggle, onClose }: Period
         onClick={onToggle}
         aria-label="Period filter"
         title={`Period: ${PERIOD_MODES.find((p) => p.mode === mode)?.label}`}
-        className={`grid place-items-center rounded-lg p-1 transition ${open ? 'bg-[#fff9bf]/20' : ''}`}
+        className={`grid place-items-center rounded-lg p-1.5 text-inkMuted transition hover:bg-surface2 hover:text-ink ${open ? 'bg-brandSoft text-brandText' : ''}`}
       >
-        <SlidersHorizontal className="text-[#fff9bf]" size={31} />
+        <SlidersHorizontal size={22} />
       </button>
       {open && (
-        <div className="absolute right-0 top-full z-20 mt-2 min-w-[10rem] overflow-hidden rounded-xl border-2 border-[#b8b493] bg-[#48483f] shadow-xl">
-          <p className="border-b border-[#6f6d5a] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#b8b493]">View by</p>
+        <div className="absolute right-0 top-full z-20 mt-2 min-w-[10.5rem] overflow-hidden rounded-xl border border-lineStrong bg-surface shadow-xl">
+          <p className="border-b border-line px-4 py-2 text-xs font-bold uppercase tracking-wide text-inkMuted">View by</p>
           {PERIOD_MODES.map(({ mode: option, label }) => (
             <button
               key={option}
-              className={`block w-full px-4 py-3 text-left text-lg font-semibold transition hover:bg-[#56564f] ${
-                mode === option ? 'bg-[#5b5b52] text-[#fff27c]' : 'text-[#fff9bf]'
+              className={`block w-full px-4 py-2.5 text-left text-base font-semibold transition hover:bg-surface2 ${
+                mode === option ? 'bg-brandSoft text-brandText' : 'text-ink'
               }`}
               onClick={() => {
                 onChange(option);

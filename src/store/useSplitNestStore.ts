@@ -51,7 +51,9 @@ type SplitNestState = {
   logout: () => Promise<void>;
   hydrate: () => Promise<void>;
   setActiveGroup: (groupId: string) => void;
-  addMember: (name: string, password: string, email?: string) => Promise<void>;
+  addMember: (name: string, password: string, email?: string, upiId?: string) => Promise<void>;
+  updateMemberUpi: (memberId: string, upiId: string) => Promise<void>;
+  updateMemberPassword: (memberId: string, password: string) => Promise<void>;
   removeMember: (memberId: string) => Promise<void>;
   addExpense: (draft: ExpenseDraft) => Promise<void>;
   updateExpense: (expenseId: string, draft: ExpenseDraft) => Promise<void>;
@@ -59,6 +61,7 @@ type SplitNestState = {
   deleteExpense: (expenseId: string) => Promise<void>;
   markSettlementSettled: (from: string, to: string, amount: number, periodKey: string) => Promise<void>;
   markSettlementPartial: (from: string, to: string, amount: number, periodKey: string) => Promise<void>;
+  undoSettlement: (recordId: string) => Promise<void>;
   addCategory: (name: string, type?: 'expense' | 'income') => Promise<void>;
   clearError: () => void;
 };
@@ -167,12 +170,13 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   setActiveGroup: (groupId) => set({ activeGroupId: groupId }),
   clearError: () => set({ error: null }),
 
-  addMember: async (name, password, email) => {
+  addMember: async (name, password, email, upiId) => {
     const state = get();
     const { member, log } = await api.addMember({
       name,
       email,
       password,
+      upiId,
       groupId: state.activeGroupId
     });
     set((s) => ({
@@ -182,6 +186,17 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
       ),
       activityLogs: [log, ...s.activityLogs]
     }));
+  },
+
+  updateMemberUpi: async (memberId, upiId) => {
+    const { member } = await api.updateMemberUpi(memberId, upiId);
+    set((s) => ({
+      members: s.members.map((m) => (m.id === memberId ? { ...m, upiId: member.upiId } : m))
+    }));
+  },
+
+  updateMemberPassword: async (memberId, password) => {
+    await api.updateMemberPassword(memberId, password);
   },
 
   removeMember: async (memberId) => {
@@ -240,7 +255,7 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
 
   markSettlementSettled: async (from, to, amount, periodKey) => {
     const state = get();
-    const { settledKey, log, notification } = await api.settle({
+    const { settledKey, record, log, notification } = await api.settle({
       groupId: state.activeGroupId,
       from,
       to,
@@ -249,7 +264,7 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
     });
     set((s) => ({
       settledSettlementKeys: [...s.settledSettlementKeys, settledKey],
-      settlementRecords: [...s.settlementRecords, { groupId: state.activeGroupId, from, to, amount, periodKey, status: 'settled' }],
+      settlementRecords: [...s.settlementRecords, record],
       activityLogs: [log, ...s.activityLogs],
       notifications: [notification, ...s.notifications]
     }));
@@ -267,6 +282,15 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
     set((s) => ({
       partialSettlements: [...s.partialSettlements, partial],
       settlementRecords: [...s.settlementRecords, { ...partial, status: 'partial' }],
+      activityLogs: [log, ...s.activityLogs],
+      notifications: [notification, ...s.notifications]
+    }));
+  },
+
+  undoSettlement: async (recordId) => {
+    const { deletedId, log, notification } = await api.undoSettlement(recordId);
+    set((s) => ({
+      settlementRecords: s.settlementRecords.filter((record) => record.id !== deletedId),
       activityLogs: [log, ...s.activityLogs],
       notifications: [notification, ...s.notifications]
     }));

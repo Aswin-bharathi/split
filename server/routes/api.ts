@@ -42,12 +42,14 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
     const scopedSettlementRecords = settlementRecords
       .filter((record) => record.periodKey)
       .map((record) => ({
+        id: record.id,
         from: record.from,
         to: record.to,
         amount: record.amount,
         groupId: record.groupId,
         periodKey: record.periodKey!,
-        status: record.status
+        status: record.status,
+        createdAt: record.createdAt
       }));
 
     const expenseCategories = categories.filter((c) => c.type === 'expense').map((c) => c.name);
@@ -77,11 +79,12 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
 
 apiRouter.post('/members', requireAdmin, async (req, res) => {
   try {
-    const { name, email, groupId, password } = req.body as {
+    const { name, email, groupId, password, upiId } = req.body as {
       name: string;
       email?: string;
       groupId: string;
       password: string;
+      upiId?: string;
     };
     if (!password || password.length < 4) {
       res.status(400).json({ error: 'Password is required (min 4 characters).' });
@@ -106,6 +109,7 @@ apiRouter.post('/members', requireAdmin, async (req, res) => {
       avatar: name.charAt(0).toUpperCase(),
       joinedAt: now(),
       role: 'member' as const,
+      upiId: (upiId ?? '').trim(),
       passwordHash
     };
     await Member.create(member);
@@ -124,6 +128,58 @@ apiRouter.post('/members', requireAdmin, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to add member' });
+  }
+});
+
+apiRouter.patch('/members/:memberId/upi', requireAdmin, async (req, res) => {
+  try {
+    const { memberId } = req.params;
+    const upiId = String((req.body as { upiId?: string }).upiId ?? '').trim();
+    const updated = await Member.findOneAndUpdate(
+      { id: memberId },
+      { $set: { upiId } },
+      { new: true }
+    ).lean();
+    if (!updated) {
+      res.status(404).json({ error: 'Member not found' });
+      return;
+    }
+    const { passwordHash: _, ...safeMember } = updated;
+    res.json({ member: safeMember });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update UPI ID' });
+  }
+});
+
+apiRouter.patch('/members/:memberId/password', requireAuth, async (req, res) => {
+  try {
+    const { memberId } = req.params;
+    const currentUserId = getSessionUserId(req)!;
+    const currentMember = await Member.findOne({ id: currentUserId }).lean();
+    if (currentUserId !== memberId && currentMember?.role !== 'admin') {
+      res.status(403).json({ error: 'Only admin or the member can update this password.' });
+      return;
+    }
+    const password = String((req.body as { password?: string }).password ?? '').trim();
+    if (!password || password.length < 4) {
+      res.status(400).json({ error: 'Password must be at least 4 characters.' });
+      return;
+    }
+    const passwordHash = await hashPassword(password);
+    const updated = await Member.findOneAndUpdate(
+      { id: memberId },
+      { $set: { passwordHash } },
+      { new: true }
+    ).lean();
+    if (!updated) {
+      res.status(404).json({ error: 'Member not found' });
+      return;
+    }
+    res.json({ ok: true });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update password' });
   }
 });
 
@@ -207,7 +263,7 @@ apiRouter.post('/expenses', requireAuth, async (req, res) => {
   }
 });
 
-apiRouter.put('/expenses/:expenseId', requireAdmin, async (req, res) => {
+apiRouter.put('/expenses/:expenseId', requireAuth, async (req, res) => {
   try {
     const { expenseId } = req.params;
     const draft = req.body;
@@ -253,7 +309,7 @@ apiRouter.put('/expenses/:expenseId', requireAdmin, async (req, res) => {
   }
 });
 
-apiRouter.post('/expenses/:expenseId/duplicate', requireAdmin, async (req, res) => {
+apiRouter.post('/expenses/:expenseId/duplicate', requireAuth, async (req, res) => {
   try {
     const currentUserId = getSessionUserId(req)!;
     const source = await Expense.findOne({ id: req.params.expenseId }).lean();
@@ -278,7 +334,7 @@ apiRouter.post('/expenses/:expenseId/duplicate', requireAdmin, async (req, res) 
   }
 });
 
-apiRouter.delete('/expenses/:expenseId', requireAdmin, async (req, res) => {
+apiRouter.delete('/expenses/:expenseId', requireAuth, async (req, res) => {
   try {
     await Expense.deleteOne({ id: req.params.expenseId });
     res.json({ ok: true });
@@ -329,7 +385,12 @@ apiRouter.post('/settlements/settle', requireAuth, async (req, res) => {
     };
     await ActivityLog.create(log);
     await Notification.create(notification);
-    res.json({ settledKey: `${periodKey}:${from}-${to}`, log, notification });
+    res.json({
+      settledKey: `${periodKey}:${from}-${to}`,
+      record: { id: record.id, groupId, from, to, amount, periodKey, status: 'settled' as const, createdAt: record.createdAt },
+      log,
+      notification
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to settle' });
@@ -373,10 +434,49 @@ apiRouter.post('/settlements/partial', requireAuth, async (req, res) => {
     };
     await ActivityLog.create(log);
     await Notification.create(notification);
-    res.json({ partial: { groupId, from, to, amount, periodKey, status: 'partial' }, log, notification });
+    res.json({
+      partial: { id: record.id, groupId, from, to, amount, periodKey, status: 'partial' as const, createdAt: record.createdAt },
+      log,
+      notification
+    });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to record partial settlement' });
+  }
+});
+
+apiRouter.delete('/settlements/:recordId', requireAdmin, async (req, res) => {
+  try {
+    const { recordId } = req.params;
+    const existing = await SettlementRecord.findOne({ id: recordId }).lean();
+    if (!existing) {
+      res.status(404).json({ error: 'Settlement record not found' });
+      return;
+    }
+    await SettlementRecord.deleteOne({ id: recordId });
+    const currentUserId = getSessionUserId(req)!;
+    const log = {
+      id: randomUUID(),
+      groupId: existing.groupId,
+      userId: currentUserId,
+      action: `undid ${existing.status} settlement ₹${existing.amount} from ${existing.from} to ${existing.to} for ${existing.periodKey}`,
+      entity: 'settlement',
+      timestamp: now()
+    };
+    const notification = {
+      id: randomUUID(),
+      groupId: existing.groupId,
+      title: 'Settlement undone',
+      body: `A ${existing.status} settlement of ₹${existing.amount} was undone.`,
+      createdAt: now(),
+      read: false
+    };
+    await ActivityLog.create(log);
+    await Notification.create(notification);
+    res.json({ ok: true, deletedId: recordId, log, notification });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to undo settlement' });
   }
 });
 

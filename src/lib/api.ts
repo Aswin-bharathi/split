@@ -74,10 +74,20 @@ export const api = {
   },
   me: () => request<{ member: AuthMember }>('/auth/me'),
   bootstrap: () => request<BootstrapData>('/bootstrap'),
-  addMember: (body: { name: string; email?: string; groupId: string; password: string }) =>
+  addMember: (body: { name: string; email?: string; groupId: string; password: string; upiId?: string }) =>
     request<{ member: import('./types').Member; log: import('./types').ActivityLog }>('/members', {
       method: 'POST',
       body: JSON.stringify(body)
+    }),
+  updateMemberUpi: (memberId: string, upiId: string) =>
+    request<{ member: import('./types').Member }>(`/members/${memberId}/upi`, {
+      method: 'PATCH',
+      body: JSON.stringify({ upiId })
+    }),
+  updateMemberPassword: (memberId: string, password: string) =>
+    request<{ ok: boolean }>(`/members/${memberId}/password`, {
+      method: 'PATCH',
+      body: JSON.stringify({ password })
     }),
   removeMember: (memberId: string, body: { groupId: string }) =>
     request<{ ok: boolean; log: import('./types').ActivityLog }>(`/members/${memberId}`, {
@@ -98,7 +108,12 @@ export const api = {
     request<{ expense: import('./types').Expense }>(`/expenses/${expenseId}/duplicate`, { method: 'POST' }),
   deleteExpense: (expenseId: string) => request<{ ok: boolean }>(`/expenses/${expenseId}`, { method: 'DELETE' }),
   settle: (body: { groupId: string; from: string; to: string; amount: number; periodKey: string }) =>
-    request<{ settledKey: string; log: import('./types').ActivityLog; notification: import('./types').Notification }>(
+    request<{
+      settledKey: string;
+      record: import('./types').SettlementRecord;
+      log: import('./types').ActivityLog;
+      notification: import('./types').Notification;
+    }>(
       '/settlements/settle',
       { method: 'POST', body: JSON.stringify(body) }
     ),
@@ -106,6 +121,11 @@ export const api = {
     request<{ partial: import('./types').SettlementRecord; log: import('./types').ActivityLog; notification: import('./types').Notification }>(
       '/settlements/partial',
       { method: 'POST', body: JSON.stringify(body) }
+    ),
+  undoSettlement: (recordId: string) =>
+    request<{ ok: boolean; deletedId: string; log: import('./types').ActivityLog; notification: import('./types').Notification }>(
+      `/settlements/${recordId}`,
+      { method: 'DELETE' }
     ),
   addCategory: (body: { name: string; type?: 'expense' | 'income' }) =>
     request<{ category: { id: string; name: string; type: string } }>('/categories', {

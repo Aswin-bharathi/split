@@ -4,24 +4,29 @@ import {
   ChevronRight,
   ClipboardList,
   Download,
+  Eye,
+  EyeOff,
   FileText,
   Landmark,
   LogOut,
+  Moon,
   MoreHorizontal,
   PieChart as PieIcon,
   Plus,
   RefreshCw,
+  Sun,
   Tag,
+  Undo2,
   WalletCards,
   X
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import { useTheme } from './lib/theme';
 import { AppHeader } from './components/AppHeader';
 import { ExpenseForm } from './components/ExpenseForm';
 import { ExpenseTimeline } from './components/ExpenseTimeline';
 import { LoginScreen } from './components/LoginScreen';
 import { MemberHistory } from './components/MemberHistory';
-import { SettlementPlan } from './components/SettlementPlan';
 import { SettlementSummary } from './components/SettlementSummary';
 import { currency, memberName } from './lib/utils';
 import { nameToUsername } from './lib/username';
@@ -61,6 +66,7 @@ const navItems: { tab: Tab; label: string; icon: typeof ClipboardList }[] = [
 ];
 
 export default function App() {
+  const { theme, toggleTheme } = useTheme();
   const state = useSplitNestStore();
   const group = selectActiveGroup(state);
   const expenses = selectGroupExpenses(state);
@@ -79,6 +85,7 @@ export default function App() {
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberPassword, setNewMemberPassword] = useState('');
+  const [newMemberUpiId, setNewMemberUpiId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [reportType, setReportType] = useState<'group' | 'individual'>('group');
@@ -215,10 +222,10 @@ export default function App() {
 
   if (state.loading) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#3f3f3e] text-[#fff9bf]">
+      <div className="grid min-h-screen place-items-center bg-canvas text-ink">
         <div className="text-center">
-          <RefreshCw className="mx-auto mb-4 size-10 animate-spin" />
-          <p className="text-xl">Loading SplitNest...</p>
+          <RefreshCw className="mx-auto mb-4 size-10 animate-spin text-brandText" />
+          <p className="text-lg font-medium text-inkMuted">Loading SplitNest...</p>
         </div>
       </div>
     );
@@ -229,17 +236,19 @@ export default function App() {
       <LoginScreen
         onLogin={(username, password) => state.login(username, password)}
         error={state.error}
+        theme={theme}
+        onToggleTheme={toggleTheme}
       />
     );
   }
 
   if (state.error && !state.apiConnected) {
     return (
-      <div className="grid min-h-screen place-items-center bg-[#3f3f3e] p-6 text-[#fff9bf]">
-        <div className="max-w-md rounded-xl border-2 border-[#ff8667] p-8 text-center">
-          <p className="mb-4 text-xl font-semibold text-[#ff8667]">Connection Error</p>
-          <p className="mb-6 text-[#d8d4b4]">{state.error}</p>
-          <button className="my-btn px-6 py-3" onClick={() => state.hydrate()}>
+      <div className="grid min-h-screen place-items-center bg-canvas p-6 text-ink">
+        <div className="max-w-md rounded-2xl border border-negative/40 bg-surface p-8 text-center shadow-xl">
+          <p className="mb-3 text-xl font-semibold text-negative">Connection Error</p>
+          <p className="mb-6 text-sm text-inkMuted">{state.error}</p>
+          <button className="my-btn-primary px-6 py-2.5" onClick={() => state.hydrate()}>
             Retry Connection
           </button>
         </div>
@@ -248,16 +257,32 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-[#3f3f3e] text-[#fff9bf] lg:flex">
+    <div className="min-h-screen bg-canvas text-ink lg:flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex lg:w-72 lg:flex-col lg:border-r lg:border-[#6f6d5a] lg:bg-[#48483f]">
-        <div className="border-b border-[#6f6d5a] px-6 py-8">
-          <h1 className="font-serif text-3xl font-bold italic text-[#f5ff8f]">SplitNest</h1>
-          <p className="mt-2 text-sm text-[#d8d4b4]">Shared expense manager</p>
+      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-line lg:bg-surface">
+        <div className="border-b border-line px-6 py-7">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5">
+              <span className="grid size-9 place-items-center rounded-xl bg-brand text-base font-bold text-white shadow-card">
+                S
+              </span>
+              <h1 className="text-2xl font-bold tracking-tight text-ink">SplitNest</h1>
+            </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
+              className="rounded-xl border border-lineStrong bg-surface2 p-2 text-inkMuted transition hover:border-brand hover:text-ink"
+            >
+              {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-emerald-600" />}
+            </button>
+          </div>
+          <p className="mt-2 text-xs font-medium text-inkMuted">Shared expense manager</p>
           {state.currentUser && (
-            <p className="mt-3 text-sm text-[#d8d4b4]">
-              Signed in as <span className="font-semibold text-[#fff9bf]">{state.currentUser.name}</span>
-              {userIsAdmin && <span className="ml-2 rounded bg-[#fff27c]/20 px-2 py-0.5 text-xs font-bold text-[#fff27c]">ADMIN</span>}
+            <p className="mt-3 text-sm text-inkMuted">
+              Signed in as <span className="font-semibold text-ink">{state.currentUser.name}</span>
+              {userIsAdmin && <span className="ml-2 rounded-md bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ADMIN</span>}
             </p>
           )}
         </div>
@@ -265,20 +290,20 @@ export default function App() {
           {navItems.map(({ tab, label, icon: Icon }) => (
             <button
               key={tab}
-              className={`flex w-full items-center gap-3 rounded-lg px-4 py-3 text-left font-semibold transition ${
-                activeTab === tab ? 'bg-[#5b5b52] text-[#fff27c]' : 'text-[#c8c4a1] hover:bg-[#56564f]'
+              className={`flex w-full items-center gap-3 rounded-xl px-4 py-2.5 text-left text-sm font-semibold transition ${
+                activeTab === tab ? 'bg-brandSoft text-brandText' : 'text-inkMuted hover:bg-surface2 hover:text-ink'
               }`}
               onClick={() => setActiveTab(tab)}
             >
-              <Icon size={22} />
+              <Icon size={20} />
               {label}
             </button>
           ))}
         </nav>
-        <div className="border-t border-[#6f6d5a] p-4">
-          <label className="mb-2 block text-xs uppercase tracking-wide text-[#b8b493]">Active Group</label>
+        <div className="border-t border-line p-4">
+          <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-inkMuted">Active Group</label>
           <select
-            className="w-full rounded-lg border-2 border-[#b8b493] bg-[#3f3f3e] px-3 py-2 outline-none"
+            className="w-full rounded-xl border border-lineStrong bg-surface2 px-3 py-2 text-sm font-medium text-ink outline-none focus:border-brand"
             value={group?.id ?? ''}
             onChange={(event) => state.setActiveGroup(event.target.value)}
           >
@@ -287,21 +312,21 @@ export default function App() {
             ))}
           </select>
           <button
-            className="mt-4 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#ff8667]/50 px-4 py-2 text-sm font-semibold text-[#ff8667] transition hover:bg-[#ff8667]/10"
+            className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-negative/40 px-4 py-2 text-sm font-semibold text-negative transition hover:bg-negative/10"
             onClick={() => state.logout()}
           >
-            <LogOut size={18} />
+            <LogOut size={16} />
             Sign out
           </button>
         </div>
       </aside>
 
       <div className="flex min-h-screen flex-1 flex-col">
-        <main className="mx-auto w-full max-w-6xl flex-1 overflow-x-hidden pb-28 shadow-xl lg:pb-8">
+        <main className="mx-auto w-full max-w-6xl flex-1 overflow-x-hidden pb-28 lg:pb-8">
           {actionError && (
-            <div className="mx-3 mt-3 flex items-center justify-between rounded-lg border-2 border-[#ff8667] bg-[#48483f] px-4 py-3 sm:mx-5">
-              <p className="text-sm text-[#ff8667]">{actionError}</p>
-              <button onClick={() => setActionError(null)} aria-label="Dismiss"><X size={18} /></button>
+            <div className="mx-3 mt-3 flex items-center justify-between rounded-xl border border-negative/50 bg-negative/10 px-4 py-3 sm:mx-5">
+              <p className="text-sm text-negative">{actionError}</p>
+              <button className="text-negative" onClick={() => setActionError(null)} aria-label="Dismiss"><X size={18} /></button>
             </div>
           )}
 
@@ -337,6 +362,8 @@ export default function App() {
                 onTogglePeriodFilter={() => setPeriodFilterOpen((open) => !open)}
                 onClosePeriodFilter={() => setPeriodFilterOpen(false)}
                 onMenu={() => setDrawerOpen(true)}
+                theme={theme}
+                onToggleTheme={toggleTheme}
                 showGroupSelect={false}
                 apiConnected={state.apiConnected}
               />
@@ -350,17 +377,10 @@ export default function App() {
                       periodMode={periodMode}
                       totalExpense={totalExpense}
                     />
-                    <SettlementPlan
-                      balances={balances}
-                      settlements={settlements}
-                      members={state.members}
-                      totalExpense={totalExpense}
-                      memberCount={group?.members.length ?? 0}
-                    />
                     <ExpenseTimeline
                       expenses={visibleExpenses}
                       members={state.members}
-                      canManage={userIsAdmin}
+                      canManage={Boolean(state.currentUser)}
                       onDelete={(id) => runAction(() => state.deleteExpense(id))}
                       onDuplicate={(id) => runAction(() => state.duplicateExpense(id))}
                       onEdit={openEntry}
@@ -381,7 +401,7 @@ export default function App() {
                     />
                   ) : (
                     <div className="space-y-7 lg:grid lg:grid-cols-2 lg:gap-8 lg:space-y-0">
-                      <Suspense fallback={<p className="rounded-lg border-2 border-[#8f8c72] p-5 text-center text-xl text-[#d8d4b4]">Loading analysis...</p>}>
+                      <Suspense fallback={<p className="rounded-lg border-2 border-line p-5 text-center text-xl text-inkMuted">Loading analysis...</p>}>
                         <Analytics expenses={periodExpenses} members={state.members} balances={balances} />
                       </Suspense>
                       <div className="space-y-6">
@@ -389,13 +409,6 @@ export default function App() {
                           balances={balances}
                           members={state.members}
                           onMemberClick={setSelectedMemberId}
-                        />
-                        <SettlementPlan
-                          balances={balances}
-                          settlements={settlements}
-                          members={state.members}
-                          totalExpense={totalExpense}
-                          memberCount={group?.members.length ?? 0}
                         />
                       </div>
                     </div>
@@ -413,11 +426,14 @@ export default function App() {
                     settlementMode={settlementMode}
                     budgetLimit={budgetLimit}
                     saving={saving}
+                    isAdmin={userIsAdmin}
+                    settlementRecords={state.settlementRecords.filter((record) => record.groupId === (group?.id ?? '') && record.periodKey === periodKey)}
                     settlementHistory={groupActivityLogs.filter((log) => log.entity === 'settlement')}
                     onSettlementModeChange={setSettlementMode}
                     onPartial={(from, to, amount) => runAction(() => state.markSettlementPartial(from, to, amount, periodKey))}
                     onSettle={(from, to, amount) => runAction(() => state.markSettlementSettled(from, to, amount, periodKey))}
-                    onHistory={() => setDrawerOpen(true)}
+                    onUndo={(recordId) => runAction(() => state.undoSettlement(recordId))}
+                    onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                   />
                 )}
 
@@ -428,8 +444,11 @@ export default function App() {
                     activeMemberIds={group?.members ?? []}
                     isAdmin={userIsAdmin}
                     currentUserId={state.currentUserId}
+                    saving={saving}
                     onAdd={() => setAccountDialogOpen(true)}
                     onRemove={(id) => runAction(() => state.removeMember(id))}
+                    onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
+                    onUpdatePassword={(memberId, password) => runAction(() => state.updateMemberPassword(memberId, password))}
                   />
                 )}
 
@@ -479,7 +498,7 @@ export default function App() {
               )}
 
               {accountDialogOpen && (
-                <Modal title="ADD NEW MEMBER" onClose={() => { setAccountDialogOpen(false); setNewMemberPassword(''); }}>
+                <Modal title="ADD NEW MEMBER" onClose={() => { setAccountDialogOpen(false); setNewMemberPassword(''); setNewMemberUpiId(''); }}>
                   <div className="space-y-4">
                     <input
                       className="my-input w-full"
@@ -494,7 +513,14 @@ export default function App() {
                       value={newMemberPassword}
                       onChange={(event) => setNewMemberPassword(event.target.value)}
                     />
-                    <p className="text-xs text-[#b8b493]">
+                    <input
+                      type="text"
+                      className="my-input w-full"
+                      placeholder="UPI ID (optional, e.g. name@okicici)"
+                      value={newMemberUpiId}
+                      onChange={(event) => setNewMemberUpiId(event.target.value)}
+                    />
+                    <p className="text-xs text-inkMuted">
                       {newMemberName.trim()
                         ? `Username: ${nameToUsername(newMemberName.trim()) || '(invalid name)'}`
                         : 'Username will be the name without spaces, lowercase (e.g. Hari Prasath → hariprasath).'}
@@ -507,9 +533,10 @@ export default function App() {
                           const name = newMemberName.trim();
                           const password = newMemberPassword.trim();
                           if (!name || !password) return;
-                          await state.addMember(name, password);
+                          await state.addMember(name, password, undefined, newMemberUpiId.trim() || undefined);
                           setNewMemberName('');
                           setNewMemberPassword('');
+                          setNewMemberUpiId('');
                           setAccountDialogOpen(false);
                         })
                       }
@@ -526,7 +553,7 @@ export default function App() {
         {!showEntry && (
           <>
             <button
-              className="fixed bottom-24 right-5 z-20 grid size-16 place-items-center rounded-full bg-[#5b5b52] text-5xl leading-none text-[#fff27c] shadow-lg transition hover:bg-[#6a6a5f] sm:bottom-28 sm:right-8 sm:size-20 lg:bottom-8 lg:right-8"
+              className="fixed bottom-24 right-5 z-20 grid size-14 place-items-center rounded-full bg-brand text-3xl font-bold leading-none text-white shadow-lg transition hover:opacity-90 sm:bottom-28 sm:right-8 sm:size-16 lg:bottom-8 lg:right-8"
               onClick={() => openEntry()}
               aria-label="Add expense"
             >
@@ -552,8 +579,8 @@ function AccountAnalysis({
   return (
     <section className="space-y-5">
       <MyMoneyTitle>PER-PERSON BREAKDOWN</MyMoneyTitle>
-      <p className="text-sm text-[#b8b493]">Tap a member to view their expense history (daily or weekly).</p>
-      <div className="divide-y divide-[#8f8c72] border-y border-[#8f8c72]">
+      <p className="text-sm text-inkMuted">Tap a member to view their expense history (daily or weekly).</p>
+      <div className="divide-y divide-line border-y border-line">
         {balances.map((balance) => {
           const owes = balance.balance < -0.009;
           const receives = balance.balance > 0.009;
@@ -561,23 +588,23 @@ function AccountAnalysis({
             <button
               key={balance.memberId}
               type="button"
-              className="flex w-full items-center gap-4 py-4 text-left transition hover:bg-[#48483f]/50"
+              className="flex w-full items-center gap-4 py-4 text-left transition hover:bg-surface/50"
               onClick={() => onMemberClick(balance.memberId)}
             >
               <MoneyIcon />
               <div className="min-w-0 flex-1">
                 <h3 className="truncate text-[clamp(1.2rem,5vw,1.5rem)] font-semibold">{memberName(members, balance.memberId)}</h3>
-                <p className="mt-2 text-sm text-[#d8d4b4]">
-                  Paid <span className="font-semibold text-[#86d28e]">{currency.format(balance.paid)}</span>
-                  {' · '}Share <span className="font-semibold text-[#fff9bf]">{currency.format(balance.consumed)}</span>
+                <p className="mt-2 text-sm text-inkMuted">
+                  Paid <span className="font-semibold text-positive">{currency.format(balance.paid)}</span>
+                  {' · '}Share <span className="font-semibold text-ink">{currency.format(balance.consumed)}</span>
                 </p>
                 <p className="mt-1 text-[clamp(1rem,4.5vw,1.25rem)] font-semibold">
-                  {owes && <>Owes <span className="text-[#ff8667]">{currency.format(Math.abs(balance.balance))}</span></>}
-                  {receives && <>Receives <span className="text-[#86d28e]">{currency.format(balance.balance)}</span></>}
-                  {!owes && !receives && <span className="text-[#86d28e]">All settled</span>}
+                  {owes && <>Owes <span className="text-negative">{currency.format(Math.abs(balance.balance))}</span></>}
+                  {receives && <>Receives <span className="text-positive">{currency.format(balance.balance)}</span></>}
+                  {!owes && !receives && <span className="text-positive">All settled</span>}
                 </p>
               </div>
-              <ChevronRight className="shrink-0 text-[#b8b493]" size={24} />
+              <ChevronRight className="shrink-0 text-inkMuted" size={24} />
             </button>
           );
         })}
@@ -586,29 +613,85 @@ function AccountAnalysis({
   );
 }
 
+const buildUpiUrl = (scheme: string, upiId: string, payeeName: string, amount: number, note: string) => {
+  const params = new URLSearchParams({
+    pa: upiId.trim(),
+    pn: payeeName,
+    am: amount.toFixed(2),
+    cu: 'INR',
+    tn: note
+  });
+  return `${scheme}?${params.toString()}`;
+};
+
+const paymentApps = [
+  { id: 'gpay', label: 'Google Pay', scheme: 'tez://upi/pay' },
+  { id: 'phonepe', label: 'PhonePe', scheme: 'phonepe://pay' },
+  { id: 'paytm', label: 'Paytm', scheme: 'paytmmp://pay' },
+  { id: 'upi', label: 'Other UPI App', scheme: 'upi://pay' }
+] as const;
+
 function BudgetSettlements({
-  settlements, balances, members, totalExpense, periodMode, periodKey, settlementMode, saving,
-  onSettlementModeChange, onSettle, onPartial, onHistory, settlementHistory
+  settlements, balances, members, totalExpense, periodMode, periodKey, settlementMode, saving, isAdmin,
+  settlementRecords, onSettlementModeChange, onSettle, onPartial, onUndo, settlementHistory
 }: {
   settlements: ReturnType<typeof selectSettlementsForExpenses>;
   balances: ReturnType<typeof selectBalancesForExpenses>;
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  totalExpense: number; periodMode: PeriodMode; periodKey: string; budgetLimit: number; saving: boolean;
+  totalExpense: number; periodMode: PeriodMode; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean;
   settlementMode: SettlementMode; onSettlementModeChange: (mode: SettlementMode) => void;
-  onSettle: (from: string, to: string, amount: number) => void; onPartial: (from: string, to: string, amount: number) => void; onHistory: () => void;
+  settlementRecords: ReturnType<typeof useSplitNestStore.getState>['settlementRecords'];
+  onSettle: (from: string, to: string, amount: number) => Promise<void> | void; onPartial: (from: string, to: string, amount: number) => Promise<void> | void;
+  onUndo: (recordId: string) => void;
+  onUpdateUpi?: (memberId: string, upiId: string) => Promise<void> | void;
   settlementHistory: ReturnType<typeof useSplitNestStore.getState>['activityLogs'];
 }) {
   const currentPeriodHistory = settlementHistory.filter((log) => log.action.includes(periodKey));
+  const [partialKey, setPartialKey] = useState<string | null>(null);
+  const [partialInput, setPartialInput] = useState('');
+  const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number } | null>(null);
+  const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
+
+  const openSettleModal = (from: string, to: string, amount: number) => {
+    setSettleTarget({ from, to, amount });
+    setRedirectedApp(null);
+  };
+
+  const closeSettleModal = () => {
+    setSettleTarget(null);
+    setRedirectedApp(null);
+  };
+
+  const openPartial = (key: string, amount: number) => {
+    setPartialKey(key);
+    setPartialInput(String(Math.round((amount / 2) * 100) / 100));
+  };
+
+  const closePartial = () => {
+    setPartialKey(null);
+    setPartialInput('');
+  };
+
+  const submitPartial = async (from: string, to: string, fullAmount: number) => {
+    const parsed = Math.round(Number(partialInput) * 100) / 100;
+    if (!Number.isFinite(parsed) || parsed <= 0 || parsed > fullAmount) return;
+    if (parsed >= fullAmount) {
+      await onSettle(from, to, fullAmount);
+    } else {
+      await onPartial(from, to, parsed);
+    }
+    closePartial();
+  };
 
   return (
     <section className="space-y-6 lg:max-w-3xl">
       <SettlementSummary balances={balances} members={members} periodMode={periodMode} totalExpense={totalExpense} />
       <MyMoneyTitle>SETTLEMENT DETAILS</MyMoneyTitle>
-      <div className="rounded-xl border-2 border-[#8f8c72] bg-[#48483f] p-4">
+      <div className="rounded-xl border-2 border-line bg-surface p-4">
         <div className="grid grid-cols-2 gap-2">
           <button
             className={`rounded-lg border-2 px-3 py-3 text-sm font-semibold transition ${
-              settlementMode === 'relationship' ? 'border-[#fff27c] bg-[#fff27c]/10 text-[#fff27c]' : 'border-[#6f6d5a] text-[#d8d4b4]'
+              settlementMode === 'relationship' ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
             }`}
             onClick={() => onSettlementModeChange('relationship')}
           >
@@ -616,14 +699,14 @@ function BudgetSettlements({
           </button>
           <button
             className={`rounded-lg border-2 px-3 py-3 text-sm font-semibold transition ${
-              settlementMode === 'simplified' ? 'border-[#fff27c] bg-[#fff27c]/10 text-[#fff27c]' : 'border-[#6f6d5a] text-[#d8d4b4]'
+              settlementMode === 'simplified' ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
             }`}
             onClick={() => onSettlementModeChange('simplified')}
           >
             Optimized
           </button>
         </div>
-        <p className="mt-3 text-sm text-[#d8d4b4]">
+        <p className="mt-3 text-sm text-inkMuted">
           {settlementMode === 'relationship'
             ? 'Shows direct payback based on who paid for whose share. Best for discussion and clarity.'
             : 'Combines balances into the fewest transfers after everyone agrees to simplify payments.'}
@@ -631,48 +714,245 @@ function BudgetSettlements({
       </div>
       <div className="space-y-4">
         {settlements.length === 0 && <p className="text-2xl">Everyone is settled.</p>}
-        {settlements.map((settlement) => (
-          <article key={`${settlement.from}-${settlement.to}`} className="rounded-xl border-2 border-[#b8b493] bg-[#48483f] p-4">
-            <p className="text-[clamp(1.1rem,5vw,1.5rem)]">
-              {memberName(members, settlement.from)} owes {memberName(members, settlement.to)}
-            </p>
-            <p className="my-3 text-[clamp(1.8rem,8vw,2.25rem)] font-semibold text-[#ff8667]">{currency.format(settlement.amount)}</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3 sm:text-sm">
-              <button className="my-btn" disabled={saving} onClick={() => onSettle(settlement.from, settlement.to, settlement.amount)}>SETTLED</button>
-              <button className="my-btn" disabled={saving} onClick={() => onPartial(settlement.from, settlement.to, Math.round((settlement.amount / 2) * 100) / 100)}>PARTIAL (50%)</button>
-              <button className="my-btn" onClick={onHistory}>HISTORY</button>
-            </div>
-          </article>
-        ))}
+        {settlements.map((settlement) => {
+          const cardKey = `${settlement.from}-${settlement.to}`;
+          const isEditingPartial = partialKey === cardKey;
+          const parsedAmount = Math.round(Number(partialInput) * 100) / 100;
+          const isValidPartial = Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= settlement.amount;
+          const remainingBalance = isValidPartial
+            ? Math.max(0, Math.round((settlement.amount - parsedAmount) * 100) / 100)
+            : settlement.amount;
+
+          return (
+            <article key={cardKey} className="rounded-xl border-2 border-lineStrong bg-surface p-4">
+              <p className="text-[clamp(1.1rem,5vw,1.5rem)]">
+                {memberName(members, settlement.from)} owes {memberName(members, settlement.to)}
+              </p>
+              <p className="my-3 text-[clamp(1.8rem,8vw,2.25rem)] font-semibold text-negative">{currency.format(settlement.amount)}</p>
+              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:text-sm">
+                <button className="my-btn" disabled={saving} onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}>SETTLED</button>
+                <button
+                  className={`my-btn ${isEditingPartial ? 'border-brand bg-brandSoft text-brandText' : ''}`}
+                  disabled={saving}
+                  onClick={() => (isEditingPartial ? closePartial() : openPartial(cardKey, settlement.amount))}
+                >
+                  PARTIAL
+                </button>
+              </div>
+              {isEditingPartial && (
+                <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface2/60 p-3.5">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                    <label className="text-sm font-medium text-inkMuted sm:shrink-0">
+                      Amount paid (max {currency.format(settlement.amount)}):
+                    </label>
+                    <input
+                      type="number"
+                      min="0.01"
+                      max={settlement.amount}
+                      step="0.01"
+                      inputMode="decimal"
+                      className="my-input min-h-10 flex-1 py-1.5 text-base"
+                      placeholder="Enter partial amount"
+                      value={partialInput}
+                      onChange={(event) => setPartialInput(event.target.value)}
+                      autoFocus
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                    <p className="text-inkMuted">
+                      Remaining balance:{' '}
+                      <span className={`font-semibold ${remainingBalance === 0 ? 'text-positive' : 'text-negative'}`}>
+                        {currency.format(remainingBalance)}
+                      </span>
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <button type="button" className="my-btn px-3 py-1.5 text-xs" onClick={closePartial}>
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        className="my-btn-primary px-3.5 py-1.5 text-xs"
+                        disabled={saving || !isValidPartial}
+                        onClick={() => submitPartial(settlement.from, settlement.to, settlement.amount)}
+                      >
+                        {saving ? 'Saving...' : `Pay ${isValidPartial ? currency.format(parsedAmount) : ''}`}
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
       </div>
+      {settlementRecords.length > 0 && (
+        <div className="rounded-xl border border-line bg-surface p-4 shadow-card sm:p-5">
+          <h3 className="mb-3 text-lg font-bold text-ink">Recorded Settlements</h3>
+          <div className="divide-y divide-line">
+            {settlementRecords.map((record, index) => (
+              <div key={record.id ?? `${record.from}-${record.to}-${index}`} className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0">
+                <div>
+                  <p className="text-sm font-semibold text-ink sm:text-base">
+                    {memberName(members, record.from)} → {memberName(members, record.to)}
+                  </p>
+                  <p className="mt-0.5 text-xs text-inkMuted">
+                    <span className="font-semibold text-positive">{currency.format(record.amount)}</span>
+                    {' · '}
+                    <span className="uppercase">{record.status}</span>
+                  </p>
+                </div>
+                {isAdmin && record.id && (
+                  <button
+                    type="button"
+                    className="my-btn flex items-center gap-1.5 border-negative/40 px-3 py-1.5 text-xs text-negative hover:border-negative hover:bg-negative/10 hover:text-negative"
+                    disabled={saving}
+                    onClick={() => onUndo(record.id!)}
+                  >
+                    <Undo2 size={14} />
+                    Undo
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
       {currentPeriodHistory.length > 0 && (
-        <div className="rounded-xl border-2 border-[#8f8c72] bg-[#48483f] p-5">
+        <div className="rounded-xl border-2 border-line bg-surface p-5">
           <h3 className="mb-4 text-2xl font-semibold">Settlement History</h3>
           <div className="space-y-3">
             {currentPeriodHistory.slice(0, 8).map((log) => (
-              <p key={log.id} className="border-b border-[#6f6d5a] pb-3 text-sm text-[#d8d4b4] last:border-b-0 last:pb-0">
-                <span className="font-semibold text-[#fff9bf]">{memberName(members, log.userId)}</span> {log.action.replace(` for ${periodKey}`, '')}
+              <p key={log.id} className="border-b border-line pb-3 text-sm text-inkMuted last:border-b-0 last:pb-0">
+                <span className="font-semibold text-ink">{memberName(members, log.userId)}</span> {log.action.replace(` for ${periodKey}`, '')}
               </p>
             ))}
           </div>
         </div>
       )}
+      {settleTarget && (() => {
+        const recipient = members.find((m) => m.id === settleTarget.to);
+        const recipientName = memberName(members, settleTarget.to);
+        const payerName = memberName(members, settleTarget.from);
+        const savedUpi = (recipient?.upiId ?? '').trim();
+
+        return (
+          <Modal title="PAY & SETTLE" onClose={closeSettleModal}>
+            <div className="space-y-4">
+              <div className="rounded-xl border border-line bg-surface2/60 p-4 text-center">
+                <p className="text-sm text-inkMuted">
+                  <span className="font-semibold text-ink">{payerName}</span> pays{' '}
+                  <span className="font-semibold text-ink">{recipientName}</span>
+                </p>
+                <p className="mt-1 text-3xl font-bold text-negative">{currency.format(settleTarget.amount)}</p>
+              </div>
+
+              <div className="space-y-1.5">
+                <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">
+                  {recipientName}&apos;s UPI ID
+                </p>
+                {savedUpi ? (
+                  <p className="rounded-xl border border-lineStrong bg-surface2/50 px-3.5 py-2.5 text-sm font-semibold text-ink">
+                    {savedUpi}
+                  </p>
+                ) : (
+                  <p className="rounded-xl border border-negative/40 bg-negative/10 px-3.5 py-2.5 text-xs text-negative">
+                    No UPI ID saved for {recipientName}. Admin must add their UPI ID in the Accounts tab before settling.
+                  </p>
+                )}
+              </div>
+
+              {savedUpi && (
+                <div className="space-y-2">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">
+                    1. Redirect to payment app
+                  </p>
+                  <div className="grid grid-cols-2 gap-2">
+                    {paymentApps.map((app) => (
+                      <a
+                        key={app.id}
+                        href={buildUpiUrl(
+                          app.scheme,
+                          savedUpi,
+                          recipientName,
+                          settleTarget.amount,
+                          `SplitNest settlement (${periodKey})`
+                        )}
+                        className={`my-btn flex items-center justify-center py-2.5 text-center text-sm ${
+                          redirectedApp === app.id ? 'border-brand bg-brandSoft text-brandText' : ''
+                        }`}
+                        onClick={() => setRedirectedApp(app.id)}
+                      >
+                        {app.label}
+                      </a>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2 border-t border-line pt-3">
+                {!redirectedApp && savedUpi && (
+                  <p className="text-center text-xs text-inkMuted">
+                    Select a payment app above to pay first, then mark as settled.
+                  </p>
+                )}
+                {redirectedApp && (
+                  <p className="text-center text-xs font-medium text-positive">
+                    Payment app opened. Confirm below once your payment is complete.
+                  </p>
+                )}
+                <button
+                  type="button"
+                  className="my-btn-primary w-full py-3 text-base"
+                  disabled={saving || !savedUpi || !redirectedApp}
+                  onClick={async () => {
+                    await onSettle(settleTarget.from, settleTarget.to, settleTarget.amount);
+                    closeSettleModal();
+                  }}
+                >
+                  {saving ? 'Marking Settled...' : 'Mark as Settled'}
+                </button>
+              </div>
+            </div>
+          </Modal>
+        );
+      })()}
     </section>
   );
 }
 
-function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUserId, onAdd, onRemove }: {
+function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUserId, saving, onAdd, onRemove, onUpdateUpi, onUpdatePassword }: {
   balances: ReturnType<typeof selectBalancesForExpenses>; members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  activeMemberIds: string[]; isAdmin: boolean; currentUserId: string; onAdd: () => void; onRemove: (id: string) => void;
+  activeMemberIds: string[]; isAdmin: boolean; currentUserId: string; saving: boolean;
+  onAdd: () => void; onRemove: (id: string) => void;
+  onUpdateUpi: (memberId: string, upiId: string) => Promise<void> | void;
+  onUpdatePassword: (memberId: string, password: string) => Promise<void> | void;
 }) {
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
+  const [editingUpiMemberId, setEditingUpiMemberId] = useState<string | null>(null);
+  const [upiValue, setUpiValue] = useState('');
+  const [editingPwdMemberId, setEditingPwdMemberId] = useState<string | null>(null);
+  const [pwdValue, setPwdValue] = useState('');
+  const [showPwd, setShowPwd] = useState(false);
   const adminMember = members.find((m) => m.role === 'admin');
   const activeBalances = balances.filter((balance) => activeMemberIds.includes(balance.memberId));
+
+  const startEditUpi = (memberId: string, currentUpi = '') => {
+    setEditingUpiMemberId(memberId);
+    setUpiValue(currentUpi);
+    setMenuOpenId(null);
+  };
+
+  const startEditPassword = (memberId: string) => {
+    setEditingPwdMemberId(memberId);
+    setPwdValue('');
+    setShowPwd(false);
+    setMenuOpenId(null);
+  };
 
   return (
     <section className="lg:max-w-3xl">
       <h2 className="mb-2 text-3xl font-bold">Roommates</h2>
-      <p className="mb-6 text-[#d8d4b4]">
+      <p className="mb-6 text-inkMuted">
         {adminMember ? `${adminMember.name} is admin and can edit or delete any expense.` : 'Admin can edit or delete any expense.'}{' '}
         All members can add expenses.
       </p>
@@ -683,24 +963,49 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
           const receives = balance.balance > 0.009;
           const canRemove = isAdmin && member?.role !== 'admin' && balance.memberId !== currentUserId;
           return (
-            <article key={balance.memberId} className="relative flex items-center gap-5 rounded-xl border-2 border-[#8f8c72] bg-[#48483f] p-4">
+            <article key={balance.memberId} className="relative flex items-center gap-5 rounded-xl border-2 border-line bg-surface p-4">
               <MoneyIcon />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-2">
                   <h3 className="truncate text-[clamp(1.2rem,5vw,1.5rem)] font-semibold">{memberName(members, balance.memberId)}</h3>
                   {member?.role === 'admin' && (
-                    <span className="rounded bg-[#fff27c]/20 px-2 py-0.5 text-xs font-bold text-[#fff27c]">ADMIN</span>
+                    <span className="rounded bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ADMIN</span>
                   )}
                 </div>
-                <p className="mt-2 text-sm text-[#d8d4b4]">
-                  Paid: <span className="text-[#86d28e]">{currency.format(balance.paid)}</span>
-                  {' · '}Share: <span className="text-[#fff9bf]">{currency.format(balance.consumed)}</span>
+                <p className="mt-2 text-sm text-inkMuted">
+                  Paid: <span className="text-positive">{currency.format(balance.paid)}</span>
+                  {' · '}Share: <span className="text-ink">{currency.format(balance.consumed)}</span>
                 </p>
                 <p className="mt-1 text-lg font-semibold">
-                  {owes && <span className="text-[#ff8667]">Pay {currency.format(Math.abs(balance.balance))}</span>}
-                  {receives && <span className="text-[#86d28e]">Get {currency.format(balance.balance)}</span>}
-                  {!owes && !receives && <span className="text-[#86d28e]">Settled</span>}
+                  {owes && <span className="text-negative">Pay {currency.format(Math.abs(balance.balance))}</span>}
+                  {receives && <span className="text-positive">Get {currency.format(balance.balance)}</span>}
+                  {!owes && !receives && <span className="text-positive">Settled</span>}
                 </p>
+                {member?.upiId ? (
+                  <p className="mt-1 truncate text-xs text-inkMuted">UPI: <span className="font-medium text-ink">{member.upiId}</span></p>
+                ) : isAdmin ? (
+                  <p className="mt-1 text-xs text-inkSubtle">UPI ID not set</p>
+                ) : null}
+                <div className="mt-2 flex flex-wrap gap-2">
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-lineStrong px-2.5 py-1 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
+                      onClick={() => startEditUpi(balance.memberId, member?.upiId ?? '')}
+                    >
+                      {member?.upiId ? 'Edit UPI ID' : 'Set UPI ID'}
+                    </button>
+                  )}
+                  {(isAdmin || balance.memberId === currentUserId) && (
+                    <button
+                      type="button"
+                      className="rounded-lg border border-lineStrong px-2.5 py-1 text-xs font-semibold text-inkMuted transition hover:border-brand hover:text-ink"
+                      onClick={() => startEditPassword(balance.memberId)}
+                    >
+                      Change Password
+                    </button>
+                  )}
+                </div>
               </div>
               {canRemove && (
                 <div className="relative">
@@ -719,9 +1024,9 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
                         aria-label="Close menu"
                         onClick={() => setMenuOpenId(null)}
                       />
-                      <div className="absolute right-0 top-full z-20 mt-1 min-w-[140px] overflow-hidden rounded-lg border-2 border-[#8f8c72] bg-[#3f3f3e] shadow-lg">
+                      <div className="absolute right-0 top-full z-20 mt-1 min-w-[140px] overflow-hidden rounded-lg border-2 border-line bg-canvas shadow-lg">
                         <button
-                          className="w-full px-4 py-3 text-left text-sm font-semibold text-[#ff8667] transition hover:bg-[#ff8667]/10"
+                          className="w-full px-4 py-3 text-left text-sm font-semibold text-negative transition hover:bg-negative/10"
                           onClick={() => {
                             setMenuOpenId(null);
                             onRemove(balance.memberId);
@@ -739,9 +1044,78 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
         })}
       </div>
       {isAdmin && (
-        <button className="mx-auto mt-6 flex items-center gap-3 rounded-lg border-2 border-[#fff9bf] px-5 py-3 text-[clamp(1.25rem,5.5vw,1.875rem)] font-semibold sm:px-8 sm:py-4" onClick={onAdd}>
+        <button className="mx-auto mt-6 flex items-center gap-3 rounded-lg border-2 border-lineStrong px-5 py-3 text-[clamp(1.25rem,5.5vw,1.875rem)] font-semibold sm:px-8 sm:py-4" onClick={onAdd}>
           <Plus size={28} /> ADD MEMBER
         </button>
+      )}
+      {editingUpiMemberId && (
+        <Modal title="UPDATE MEMBER UPI ID" onClose={() => { setEditingUpiMemberId(null); setUpiValue(''); }}>
+          <div className="space-y-4">
+            <p className="text-sm text-inkMuted">
+              Member: <span className="font-semibold text-ink">{memberName(members, editingUpiMemberId)}</span>
+            </p>
+            <input
+              type="text"
+              className="my-input w-full"
+              placeholder="e.g. name@okicici or 9876543210@ybl"
+              value={upiValue}
+              onChange={(event) => setUpiValue(event.target.value)}
+              autoFocus
+            />
+            <button
+              type="button"
+              className="my-btn-primary w-full py-3 text-base"
+              disabled={saving}
+              onClick={async () => {
+                await onUpdateUpi(editingUpiMemberId, upiValue.trim());
+                setEditingUpiMemberId(null);
+                setUpiValue('');
+              }}
+            >
+              {saving ? 'Saving...' : 'Save UPI ID'}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {editingPwdMemberId && (
+        <Modal title="CHANGE PASSWORD" onClose={() => { setEditingPwdMemberId(null); setPwdValue(''); setShowPwd(false); }}>
+          <div className="space-y-4">
+            <p className="text-sm text-inkMuted">
+              Member: <span className="font-semibold text-ink">{memberName(members, editingPwdMemberId)}</span>
+            </p>
+            <div className="relative">
+              <input
+                type={showPwd ? 'text' : 'password'}
+                className="my-input w-full pr-11"
+                placeholder="Enter new password (min 4 characters)"
+                value={pwdValue}
+                onChange={(event) => setPwdValue(event.target.value)}
+                autoFocus
+              />
+              <button
+                type="button"
+                onClick={() => setShowPwd((prev) => !prev)}
+                aria-label={showPwd ? 'Hide password' : 'Show password'}
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-inkMuted transition hover:text-ink"
+              >
+                {showPwd ? <EyeOff size={18} /> : <Eye size={18} />}
+              </button>
+            </div>
+            <button
+              type="button"
+              className="my-btn-primary w-full py-3 text-base"
+              disabled={saving || pwdValue.trim().length < 4}
+              onClick={async () => {
+                await onUpdatePassword(editingPwdMemberId, pwdValue.trim());
+                setEditingPwdMemberId(null);
+                setPwdValue('');
+                setShowPwd(false);
+              }}
+            >
+              {saving ? 'Saving...' : 'Save Password'}
+            </button>
+          </div>
+        </Modal>
       )}
     </section>
   );
@@ -785,29 +1159,29 @@ function CategoriesScreen({
       {keyCategoryCards.length > 0 && (
         <div className="grid gap-3 sm:grid-cols-3">
           {keyCategoryCards.map((entry) => (
-            <div key={entry.category} className="rounded-lg border-2 border-[#8f8c72] bg-[#48483f] p-4">
-              <p className="text-sm font-semibold uppercase tracking-wide text-[#b8b493]">{entry.category}</p>
-              <p className="mt-2 text-2xl font-bold text-[#ff8667]">{currency.format(entry.amount)}</p>
+            <div key={entry.category} className="rounded-lg border-2 border-line bg-surface p-4">
+              <p className="text-sm font-semibold uppercase tracking-wide text-inkMuted">{entry.category}</p>
+              <p className="mt-2 text-2xl font-bold text-negative">{currency.format(entry.amount)}</p>
             </div>
           ))}
         </div>
       )}
 
       {expenseCategories.length === 0 ? (
-        <div className="rounded-xl border-2 border-[#b8b493] bg-[#48483f] p-6 text-center text-[#d8d4b4]">
+        <div className="rounded-xl border-2 border-lineStrong bg-surface p-6 text-center text-inkMuted">
           <p>No categories yet. Add your first category below to start tracking expenses.</p>
         </div>
       ) : (
         <div>
-          <h2 className="border-b-2 border-[#8f8c72] pb-3 text-3xl font-bold">Category Analysis</h2>
+          <h2 className="border-b-2 border-line pb-3 text-3xl font-bold">Category Analysis</h2>
           <div className="mt-4 space-y-5">
             {categoryBreakdowns.length === 0 && (
-              <p className="rounded-lg border-2 border-[#8f8c72] p-5 text-center text-xl text-[#d8d4b4]">
+              <p className="rounded-lg border-2 border-line p-5 text-center text-xl text-inkMuted">
                 No category spending in this period.
               </p>
             )}
             {categoryBreakdowns.map((entry) => (
-              <article key={entry.category} className="rounded-xl border-2 border-[#8f8c72] bg-[#48483f] p-4">
+              <article key={entry.category} className="rounded-xl border-2 border-line bg-surface p-4">
                 <button
                   type="button"
                   className="flex w-full items-start justify-between gap-4 text-left"
@@ -815,15 +1189,15 @@ function CategoriesScreen({
                 >
                   <div className="min-w-0">
                     <p className="truncate text-2xl font-semibold">{entry.category}</p>
-                    <p className="mt-1 text-sm text-[#b8b493]">Tap to view matching records</p>
+                    <p className="mt-1 text-sm text-inkMuted">Tap to view matching records</p>
                   </div>
-                  <p className="shrink-0 text-2xl font-bold text-[#ff8667]">{currency.format(entry.amount)}</p>
+                  <p className="shrink-0 text-2xl font-bold text-negative">{currency.format(entry.amount)}</p>
                 </button>
-                <div className="mt-4 divide-y divide-[#6f6d5a]">
+                <div className="mt-4 divide-y divide-line">
                   {entry.people.map(({ member, amount }) => (
                     <div key={member.id} className="flex items-center justify-between gap-4 py-3">
-                      <p className="min-w-0 truncate font-semibold text-[#fff9bf]">{member.name}</p>
-                      <p className="shrink-0 font-semibold text-[#86d28e]">{currency.format(amount)}</p>
+                      <p className="min-w-0 truncate font-semibold text-ink">{member.name}</p>
+                      <p className="shrink-0 font-semibold text-positive">{currency.format(amount)}</p>
                     </div>
                   ))}
                 </div>
@@ -832,7 +1206,7 @@ function CategoriesScreen({
           </div>
         </div>
       )}
-      <div className="grid gap-3 rounded-xl border-2 border-[#8f8c72] p-4">
+      <div className="grid gap-3 rounded-xl border-2 border-line p-4">
         <input className="my-input" placeholder="New category name" value={newCategoryName} onChange={(event) => onNewCategoryName(event.target.value)} />
         <button className="my-btn py-3 text-xl" onClick={onAddCategory}>ADD CATEGORY</button>
       </div>
@@ -850,36 +1224,36 @@ function SideDrawer({ notifications, activityLogs, members, onClose }: {
 }) {
   return (
     <div className="fixed inset-0 z-30 bg-black/45 lg:bg-black/30" onClick={onClose}>
-      <aside className="h-full w-[min(88vw,360px)] bg-[#48483f] p-5 text-[#fff9bf] shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
+      <aside className="h-full w-[min(88vw,360px)] bg-surface p-5 text-ink shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
         <div className="mb-6 flex items-center justify-between">
           <h2 className="text-3xl font-bold">SplitNest</h2>
           <button onClick={onClose} aria-label="Close menu"><X size={28} /></button>
         </div>
         <section className="mb-7">
-          <h3 className="mb-3 border-b border-[#8f8c72] pb-2 text-xl font-semibold">Notifications</h3>
+          <h3 className="mb-3 border-b border-line pb-2 text-xl font-semibold">Notifications</h3>
           <div className="max-h-48 space-y-3 overflow-y-auto">
-            {notifications.length === 0 && <p className="text-sm text-[#d8d4b4]">No notifications yet.</p>}
+            {notifications.length === 0 && <p className="text-sm text-inkMuted">No notifications yet.</p>}
             {notifications.slice(0, 8).map((n) => (
-              <div key={n.id} className="rounded-lg border border-[#8f8c72] p-3">
+              <div key={n.id} className="rounded-lg border border-line p-3">
                 <p className="font-semibold">{n.title}</p>
-                <p className="text-sm text-[#d8d4b4]">{n.body}</p>
+                <p className="text-sm text-inkMuted">{n.body}</p>
               </div>
             ))}
           </div>
         </section>
         <section>
-          <h3 className="mb-3 border-b border-[#8f8c72] pb-2 text-xl font-semibold">Activity</h3>
+          <h3 className="mb-3 border-b border-line pb-2 text-xl font-semibold">Activity</h3>
           <div className="max-h-64 space-y-3 overflow-y-auto">
-            {activityLogs.length === 0 && <p className="text-sm text-[#d8d4b4]">No activity yet.</p>}
+            {activityLogs.length === 0 && <p className="text-sm text-inkMuted">No activity yet.</p>}
             {activityLogs.slice(0, 12).map((log) => (
-              <p key={log.id} className="text-sm text-[#d8d4b4]">
-                <span className="font-semibold text-[#fff9bf]">{memberName(members, log.userId)}</span> {log.action}
+              <p key={log.id} className="text-sm text-inkMuted">
+                <span className="font-semibold text-ink">{memberName(members, log.userId)}</span> {log.action}
               </p>
             ))}
           </div>
         </section>
         <button
-          className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-[#ff8667]/50 py-3 text-sm font-semibold text-[#ff8667]"
+          className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-negative/50 py-3 text-sm font-semibold text-negative"
           onClick={() => { useSplitNestStore.getState().logout(); onClose(); }}
         >
           <LogOut size={18} />
@@ -893,7 +1267,7 @@ function SideDrawer({ notifications, activityLogs, members, onClose }: {
 function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
   return (
     <div className="fixed inset-0 z-40 grid place-items-center bg-black/50 p-4" onClick={onClose}>
-      <section className="w-full max-w-sm rounded-xl border-2 border-[#b8b493] bg-[#48483f] p-5 text-[#fff9bf] lg:max-w-md" onClick={(e) => e.stopPropagation()}>
+      <section className="w-full max-w-sm rounded-xl border-2 border-lineStrong bg-surface p-5 text-ink lg:max-w-md" onClick={(e) => e.stopPropagation()}>
         <div className="mb-5 flex items-center justify-between">
           <h2 className="text-2xl font-semibold">{title}</h2>
           <button onClick={onClose} aria-label="Close dialog"><X size={24} /></button>
@@ -910,7 +1284,7 @@ function CategoryList({ title, items, totals, onItemClick }: {
 }) {
   return (
     <div>
-      <h2 className="border-b-2 border-[#8f8c72] pb-3 text-3xl font-bold">{title}</h2>
+      <h2 className="border-b-2 border-line pb-3 text-3xl font-bold">{title}</h2>
       <div className="mt-3 space-y-4">
         {items.map((item) => {
           const total = totals?.find((entry) => entry.category === item)?.amount ?? 0;
@@ -918,17 +1292,17 @@ function CategoryList({ title, items, totals, onItemClick }: {
             <button
               key={item}
               type="button"
-              className="grid w-full grid-cols-[68px_1fr_auto] items-center gap-4 rounded-lg p-2 text-left transition hover:bg-[#48483f]"
+              className="grid w-full grid-cols-[68px_1fr_auto] items-center gap-4 rounded-lg p-2 text-left transition hover:bg-surface"
               onClick={() => onItemClick(item)}
             >
-              <span className="grid size-14 place-items-center rounded-full bg-[#c91f26] sm:size-16">
+              <span className="grid size-14 place-items-center rounded-full bg-brand sm:size-16">
                 <Tag size={32} />
               </span>
               <div>
                 <p className="truncate text-[clamp(1.4rem,6vw,1.875rem)] font-semibold">{item}</p>
-                {total > 0 && <p className="text-xl text-[#ff8667]">{currency.format(total)}</p>}
+                {total > 0 && <p className="text-xl text-negative">{currency.format(total)}</p>}
               </div>
-              <span className="text-xs text-[#b8b493]">View</span>
+              <span className="text-xs text-inkMuted">View</span>
             </button>
           );
         })}
@@ -1045,15 +1419,15 @@ function ReportsScreen({
   return (
     <section className="space-y-6">
       <MyMoneyTitle>REPORTS</MyMoneyTitle>
-      <div className="grid gap-4 rounded-xl border-2 border-[#8f8c72] bg-[#48483f] p-5 lg:grid-cols-2">
+      <div className="grid gap-4 rounded-xl border-2 border-line bg-surface p-5 lg:grid-cols-2">
         <div>
-          <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-[#b8b493]">Report Period</label>
+          <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Report Period</label>
           <div className="grid grid-cols-2 gap-2">
             {(['weekly', 'monthly'] as PeriodMode[]).map((mode) => (
               <button
                 key={mode}
                 className={`rounded-lg border-2 px-4 py-3 font-semibold capitalize ${
-                  periodMode === mode ? 'border-[#fff27c] bg-[#fff27c]/10 text-[#fff27c]' : 'border-[#6f6d5a] text-[#d8d4b4]'
+                  periodMode === mode ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
                 }`}
                 onClick={() => onPeriodModeChange(mode)}
               >
@@ -1061,10 +1435,10 @@ function ReportsScreen({
               </button>
             ))}
           </div>
-          <p className="mt-2 text-sm text-[#d8d4b4]">Selected range: {periodLabel}</p>
+          <p className="mt-2 text-sm text-inkMuted">Selected range: {periodLabel}</p>
         </div>
         <div>
-          <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-[#b8b493]">Report Type</label>
+          <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Report Type</label>
           <select
             className="my-input w-full"
             value={reportType}
@@ -1076,7 +1450,7 @@ function ReportsScreen({
         </div>
         {reportType === 'individual' && (
           <div>
-            <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-[#b8b493]">Person</label>
+            <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Person</label>
             <select className="my-input w-full" value={selectedMemberId} onChange={(event) => onMemberChange(event.target.value)}>
               {members.map((member) => (
                 <option key={member.id} value={member.id}>{member.name}</option>
@@ -1098,14 +1472,14 @@ function ReportsScreen({
       </div>
 
       {generated && (
-        <div className="space-y-5 rounded-xl border-2 border-[#b8b493] bg-[#48483f] p-5">
-          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#8f8c72] pb-4">
+        <div className="space-y-5 rounded-xl border-2 border-lineStrong bg-surface p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4 border-b border-line pb-4">
             <div>
-              <p className="font-serif text-3xl font-bold italic text-[#f5ff8f]">SplitNest</p>
+              <p className="font-serif text-3xl font-bold italic text-brandText">SplitNest</p>
               <p className="mt-1 text-xl font-semibold">Expense Report</p>
-              <p className="text-sm text-[#d8d4b4]">{reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`} · {periodLabel}</p>
+              <p className="text-sm text-inkMuted">{reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`} · {periodLabel}</p>
             </div>
-            <p className="text-sm text-[#b8b493]">Generated {generatedAt}</p>
+            <p className="text-sm text-inkMuted">Generated {generatedAt}</p>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
             <ReportMetric label="Total Expenses" value={currency.format(total)} />
@@ -1146,9 +1520,9 @@ function ReportsScreen({
 
 function ReportMetric({ label, value }: { label: string; value: string }) {
   return (
-    <div className="rounded-lg border border-[#6f6d5a] p-3">
-      <p className="text-xs font-bold uppercase tracking-wide text-[#b8b493]">{label}</p>
-      <p className="mt-2 break-words text-xl font-semibold text-[#fff9bf]">{value}</p>
+    <div className="rounded-lg border border-line p-3">
+      <p className="text-xs font-bold uppercase tracking-wide text-inkMuted">{label}</p>
+      <p className="mt-2 break-words text-xl font-semibold text-ink">{value}</p>
     </div>
   );
 }
@@ -1157,17 +1531,17 @@ function ReportTable({ title, headers, rows }: { title: string; headers: string[
   return (
     <div>
       <h3 className="mb-3 text-2xl font-semibold">{title}</h3>
-      <div className="overflow-x-auto rounded-lg border border-[#8f8c72]">
-        <table className="min-w-full divide-y divide-[#8f8c72] text-sm">
-          <thead className="bg-[#56564f]">
+      <div className="overflow-x-auto rounded-lg border border-line">
+        <table className="min-w-full divide-y divide-line text-sm">
+          <thead className="bg-surface2">
             <tr>{headers.map((header) => <th key={header} className="px-3 py-3 text-left font-semibold">{header}</th>)}</tr>
           </thead>
-          <tbody className="divide-y divide-[#6f6d5a]">
+          <tbody className="divide-y divide-line">
             {rows.length === 0 ? (
-              <tr><td className="px-3 py-4 text-center text-[#d8d4b4]" colSpan={headers.length}>No data for this period.</td></tr>
+              <tr><td className="px-3 py-4 text-center text-inkMuted" colSpan={headers.length}>No data for this period.</td></tr>
             ) : (
               rows.map((row, index) => (
-                <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-3 text-[#d8d4b4]">{cell}</td>)}</tr>
+                <tr key={index}>{row.map((cell, cellIndex) => <td key={cellIndex} className="px-3 py-3 text-inkMuted">{cell}</td>)}</tr>
               ))
             )}
           </tbody>
@@ -1311,11 +1685,11 @@ function printReportHtml(html: string) {
 
 function BottomNav({ activeTab, onChange }: { activeTab: Tab; onChange: (tab: Tab) => void }) {
   return (
-    <nav className="fixed inset-x-0 bottom-0 z-10 mx-auto grid h-20 max-w-6xl grid-cols-6 bg-[#5a5a50] px-1 sm:h-24 sm:px-2 lg:hidden">
+    <nav className="fixed inset-x-0 bottom-0 z-10 mx-auto grid h-20 max-w-6xl grid-cols-6 bg-surface border-t border-line px-1 sm:h-24 sm:px-2 lg:hidden">
       {navItems.map(({ tab, label, icon: Icon }) => {
         const active = activeTab === tab;
         return (
-          <button key={tab} className={`grid place-items-center text-[11px] font-semibold sm:text-sm ${active ? 'text-[#fff27c]' : 'text-[#c8c4a1]'}`} onClick={() => onChange(tab)}>
+          <button key={tab} className={`grid place-items-center text-[11px] font-semibold sm:text-sm ${active ? 'text-brandText' : 'text-inkMuted'}`} onClick={() => onChange(tab)}>
             <Icon className="size-7 sm:size-[34px]" strokeWidth={active ? 2.7 : 2.1} />
             <span className="truncate">{label}</span>
           </button>
@@ -1327,7 +1701,7 @@ function BottomNav({ activeTab, onChange }: { activeTab: Tab; onChange: (tab: Ta
 
 function MyMoneyTitle({ children }: { children: string }) {
   return (
-    <h2 className="mx-auto flex w-fit max-w-full items-center gap-3 rounded-lg border-2 border-[#fff9bf] px-4 py-3 text-center text-[clamp(1.25rem,5.5vw,1.875rem)] font-semibold tracking-wide sm:gap-4 sm:px-8 sm:py-4 lg:mx-0">
+    <h2 className="mx-auto flex w-fit max-w-full items-center gap-3 rounded-lg border-2 border-lineStrong px-4 py-3 text-center text-[clamp(1.25rem,5.5vw,1.875rem)] font-semibold tracking-wide sm:gap-4 sm:px-8 sm:py-4 lg:mx-0">
       <ChevronRight className="rotate-90" /> {children}
     </h2>
   );

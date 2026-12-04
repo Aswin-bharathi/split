@@ -8,21 +8,21 @@ type StatCardProps = {
 };
 
 const tones = {
-  indigo: 'bg-primary/15 text-indigo-200',
-  violet: 'bg-secondary/15 text-violet-200',
-  green: 'bg-success/15 text-green-200',
-  red: 'bg-danger/15 text-red-200',
-  cyan: 'bg-cyan-500/15 text-cyan-200'
+  indigo: 'bg-brandSoft text-brandText',
+  violet: 'bg-violet-500/15 text-violet-600 dark:text-violet-300',
+  green: 'bg-emerald-500/15 text-emerald-600 dark:text-emerald-300',
+  red: 'bg-red-500/15 text-red-600 dark:text-red-300',
+  cyan: 'bg-cyan-500/15 text-cyan-600 dark:text-cyan-300'
 };
 
 export function StatCard({ icon: Icon, label, value, tone }: StatCardProps) {
   return (
-    <div className="rounded-[22px] border border-white/10 bg-card/80 p-4 backdrop-blur">
-      <span className={`mb-4 grid size-10 place-items-center rounded-2xl ${tones[tone]}`}>
+    <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
+      <span className={`mb-4 grid size-10 place-items-center rounded-xl ${tones[tone]}`}>
         <Icon size={18} />
       </span>
-      <p className="text-xs uppercase tracking-wide text-slate-400">{label}</p>
-      <p className="mt-1 truncate text-2xl font-semibold">{value}</p>
+      <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">{label}</p>
+      <p className="mt-1 truncate text-2xl font-bold text-ink">{value}</p>
     </div>
   );
 }

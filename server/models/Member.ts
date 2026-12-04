@@ -9,6 +9,7 @@ const memberSchema = new Schema(
     avatar: { type: String, required: true },
     joinedAt: { type: String, required: true },
     role: { type: String, enum: ['admin', 'member'], default: 'member' },
+    upiId: { type: String, default: '' },
     passwordHash: { type: String }
   },
   { versionKey: false }

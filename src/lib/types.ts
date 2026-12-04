@@ -17,6 +17,7 @@ export type Member = {
   avatar: string;
   joinedAt: string;
   role?: MemberRole;
+  upiId?: string;
 };
 
 export type Group = {
@@ -75,12 +76,14 @@ export type Settlement = {
 };
 
 export type SettlementRecord = {
+  id?: string;
   groupId: string;
   from: string;
   to: string;
   amount: number;
   periodKey: string;
   status: 'partial' | 'settled';
+  createdAt?: string;
 };
 
 export type ActivityLog = {
