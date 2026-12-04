@@ -649,11 +649,11 @@ function BudgetSettlements({
   const currentPeriodHistory = settlementHistory.filter((log) => log.action.includes(periodKey));
   const [partialKey, setPartialKey] = useState<string | null>(null);
   const [partialInput, setPartialInput] = useState('');
-  const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number } | null>(null);
+  const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number; isPartial: boolean } | null>(null);
   const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
 
-  const openSettleModal = (from: string, to: string, amount: number) => {
-    setSettleTarget({ from, to, amount });
+  const openSettleModal = (from: string, to: string, amount: number, isPartial = false) => {
+    setSettleTarget({ from, to, amount, isPartial });
     setRedirectedApp(null);
   };
 
@@ -672,15 +672,10 @@ function BudgetSettlements({
     setPartialInput('');
   };
 
-  const submitPartial = async (from: string, to: string, fullAmount: number) => {
+  const submitPartial = (from: string, to: string, fullAmount: number) => {
     const parsed = Math.round(Number(partialInput) * 100) / 100;
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > fullAmount) return;
-    if (parsed >= fullAmount) {
-      await onSettle(from, to, fullAmount);
-    } else {
-      await onPartial(from, to, parsed);
-    }
-    closePartial();
+    openSettleModal(from, to, parsed, parsed < fullAmount);
   };
 
   return (
@@ -836,7 +831,7 @@ function BudgetSettlements({
         const savedUpi = (recipient?.upiId ?? '').trim();
 
         return (
-          <Modal title="PAY & SETTLE" onClose={closeSettleModal}>
+          <Modal title={settleTarget.isPartial ? 'PAY & PARTIAL SETTLE' : 'PAY & SETTLE'} onClose={closeSettleModal}>
             <div className="space-y-4">
               <div className="rounded-xl border border-line bg-surface2/60 p-4 text-center">
                 <p className="text-sm text-inkMuted">
@@ -905,11 +900,20 @@ function BudgetSettlements({
                   className="my-btn-primary w-full py-3 text-base"
                   disabled={saving || !savedUpi || !redirectedApp}
                   onClick={async () => {
-                    await onSettle(settleTarget.from, settleTarget.to, settleTarget.amount);
+                    if (settleTarget.isPartial) {
+                      await onPartial(settleTarget.from, settleTarget.to, settleTarget.amount);
+                      closePartial();
+                    } else {
+                      await onSettle(settleTarget.from, settleTarget.to, settleTarget.amount);
+                    }
                     closeSettleModal();
                   }}
                 >
-                  {saving ? 'Marking Settled...' : 'Mark as Settled'}
+                  {saving
+                    ? 'Saving...'
+                    : settleTarget.isPartial
+                      ? `Confirm Partial Payment (${currency.format(settleTarget.amount)})`
+                      : 'Mark as Settled'}
                 </button>
               </div>
             </div>
