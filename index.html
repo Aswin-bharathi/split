@@ -8,9 +8,7 @@
       (function () {
         try {
           var saved = localStorage.getItem('splitnest-theme');
-          var theme = saved === 'light' || saved === 'dark'
-            ? saved
-            : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+          var theme = saved === 'light' || saved === 'dark' ? saved : 'dark';
           document.documentElement.classList.toggle('dark', theme === 'dark');
           document.documentElement.style.colorScheme = theme;
         } catch (e) {}

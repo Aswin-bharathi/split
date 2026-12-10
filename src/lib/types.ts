@@ -25,6 +25,7 @@ export type Group = {
   name: string;
   description: string;
   members: string[];
+  adminIds?: string[];
   budgetLimit?: number;
 };
 

@@ -15,6 +15,42 @@ export const apiRouter = Router();
 
 const now = () => new Date().toISOString();
 
+type GroupAccessShape = {
+  members?: string[];
+  adminIds?: string[];
+};
+
+async function isSuperAdminUser(userId: string): Promise<boolean> {
+  const member = await Member.findOne({ id: userId }).lean();
+  return member?.role === 'admin';
+}
+
+function isMemberOfGroup(userId: string, group: GroupAccessShape | null | undefined): boolean {
+  if (!group) return false;
+  return (group.members ?? []).includes(userId) || (group.adminIds ?? []).includes(userId);
+}
+
+async function canAccessGroup(userId: string, groupId: string): Promise<boolean> {
+  if (await isSuperAdminUser(userId)) return true;
+  const group = await Group.findOne({ id: groupId }).lean();
+  return isMemberOfGroup(userId, group);
+}
+
+async function canAdminGroup(userId: string, groupId: string): Promise<boolean> {
+  if (await isSuperAdminUser(userId)) return true;
+  const group = await Group.findOne({ id: groupId }).lean();
+  return Boolean(group && (group.adminIds ?? []).includes(userId));
+}
+
+async function canAdminTargetMember(actorUserId: string, targetMemberId: string): Promise<boolean> {
+  if (await isSuperAdminUser(actorUserId)) return true;
+  const managedGroup = await Group.findOne({
+    adminIds: actorUserId,
+    $or: [{ members: targetMemberId }, { adminIds: targetMemberId }]
+  }).lean();
+  return Boolean(managedGroup);
+}
+
 apiRouter.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -32,14 +68,43 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
       SettlementRecord.find().lean()
     ]);
 
-    const settledSettlementKeys = settlementRecords
+    const currentMember = members.find((m) => m.id === currentUserId);
+    const superAdmin = currentMember?.role === 'admin';
+
+    const visibleGroups = superAdmin
+      ? groups
+      : groups.filter((group) => isMemberOfGroup(currentUserId, group));
+    const visibleGroupIds = new Set(visibleGroups.map((group) => group.id));
+    const visibleMemberIds = new Set<string>([currentUserId]);
+    for (const group of visibleGroups) {
+      for (const id of group.members ?? []) visibleMemberIds.add(id);
+      for (const id of group.adminIds ?? []) visibleMemberIds.add(id);
+    }
+
+    const visibleMembers = superAdmin
+      ? members
+      : members.filter((member) => visibleMemberIds.has(member.id));
+    const visibleExpenses = superAdmin
+      ? expenses
+      : expenses.filter((expense) => visibleGroupIds.has(expense.groupId));
+    const visibleActivityLogs = superAdmin
+      ? activityLogs
+      : activityLogs.filter((log) => !log.groupId || visibleGroupIds.has(log.groupId));
+    const visibleNotifications = superAdmin
+      ? notifications
+      : notifications.filter((notification) => !notification.groupId || visibleGroupIds.has(notification.groupId));
+    const visibleSettlementRecords = superAdmin
+      ? settlementRecords
+      : settlementRecords.filter((record) => visibleGroupIds.has(record.groupId));
+
+    const settledSettlementKeys = visibleSettlementRecords
       .filter((record) => record.status === 'settled' && record.periodKey)
       .map((record) => `${record.periodKey}:${record.from}-${record.to}`);
 
-    const partialSettlements = settlementRecords
+    const partialSettlements = visibleSettlementRecords
       .filter((record) => record.status === 'partial' && record.periodKey)
       .map((record) => ({ from: record.from, to: record.to, amount: record.amount, periodKey: record.periodKey! }));
-    const scopedSettlementRecords = settlementRecords
+    const scopedSettlementRecords = visibleSettlementRecords
       .filter((record) => record.periodKey)
       .map((record) => ({
         id: record.id,
@@ -55,19 +120,19 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
     const expenseCategories = categories.filter((c) => c.type === 'expense').map((c) => c.name);
     const incomeCategories = categories.filter((c) => c.type === 'income').map((c) => c.name);
 
-    const safeMembers = members.map(({ passwordHash: _, ...member }) => member);
+    const safeMembers = visibleMembers.map(({ passwordHash: _, ...member }) => member);
 
     res.json({
       currentUserId,
-      activeGroupId: groups[0]?.id ?? '',
+      activeGroupId: visibleGroups[0]?.id ?? '',
       members: safeMembers,
-      groups,
-      expenses,
+      groups: visibleGroups,
+      expenses: visibleExpenses,
       settledSettlementKeys,
       partialSettlements,
       settlementRecords: scopedSettlementRecords,
-      activityLogs,
-      notifications,
+      activityLogs: visibleActivityLogs,
+      notifications: visibleNotifications,
       expenseCategories,
       incomeCategories
     });
@@ -77,7 +142,7 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
   }
 });
 
-apiRouter.post('/members', requireAdmin, async (req, res) => {
+apiRouter.post('/members', requireAuth, async (req, res) => {
   try {
     const { name, email, groupId, password, upiId } = req.body as {
       name: string;
@@ -86,6 +151,11 @@ apiRouter.post('/members', requireAdmin, async (req, res) => {
       password: string;
       upiId?: string;
     };
+    const currentUserId = getSessionUserId(req)!;
+    if (!groupId || !(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
     if (!password || password.length < 4) {
       res.status(400).json({ error: 'Password is required (min 4 characters).' });
       return;
@@ -131,9 +201,14 @@ apiRouter.post('/members', requireAdmin, async (req, res) => {
   }
 });
 
-apiRouter.patch('/members/:memberId/upi', requireAdmin, async (req, res) => {
+apiRouter.patch('/members/:memberId/upi', requireAuth, async (req, res) => {
   try {
-    const { memberId } = req.params;
+    const memberId = String(req.params.memberId);
+    const currentUserId = getSessionUserId(req)!;
+    if (!(await canAdminTargetMember(currentUserId, memberId))) {
+      res.status(403).json({ error: 'Admin access for this member is required.' });
+      return;
+    }
     const upiId = String((req.body as { upiId?: string }).upiId ?? '').trim();
     const updated = await Member.findOneAndUpdate(
       { id: memberId },
@@ -154,10 +229,9 @@ apiRouter.patch('/members/:memberId/upi', requireAdmin, async (req, res) => {
 
 apiRouter.patch('/members/:memberId/password', requireAuth, async (req, res) => {
   try {
-    const { memberId } = req.params;
+    const memberId = String(req.params.memberId);
     const currentUserId = getSessionUserId(req)!;
-    const currentMember = await Member.findOne({ id: currentUserId }).lean();
-    if (currentUserId !== memberId && currentMember?.role !== 'admin') {
+    if (currentUserId !== memberId && !(await canAdminTargetMember(currentUserId, memberId))) {
       res.status(403).json({ error: 'Only admin or the member can update this password.' });
       return;
     }
@@ -183,10 +257,15 @@ apiRouter.patch('/members/:memberId/password', requireAuth, async (req, res) => 
   }
 });
 
-apiRouter.delete('/members/:memberId', requireAdmin, async (req, res) => {
+apiRouter.delete('/members/:memberId', requireAuth, async (req, res) => {
   try {
-    const { memberId } = req.params;
+    const memberId = String(req.params.memberId);
     const { groupId } = req.body as { groupId: string };
+    const currentUserId = getSessionUserId(req)!;
+    if (!groupId || !(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
 
     const member = await Member.findOne({ id: memberId }).lean();
     if (!member) {
@@ -194,12 +273,17 @@ apiRouter.delete('/members/:memberId', requireAdmin, async (req, res) => {
       return;
     }
     if (member.role === 'admin') {
-      res.status(400).json({ error: 'Cannot remove the admin account.' });
+      res.status(400).json({ error: 'Cannot remove the super admin account.' });
       return;
     }
 
-    await Member.deleteOne({ id: memberId });
-    await Group.updateMany({}, { $pull: { members: memberId } });
+    await Group.updateOne({ id: groupId }, { $pull: { members: memberId, adminIds: memberId } });
+    const remainingGroups = await Group.countDocuments({
+      $or: [{ members: memberId }, { adminIds: memberId }]
+    });
+    if (remainingGroups === 0) {
+      await Member.deleteOne({ id: memberId });
+    }
 
     const log = {
       id: randomUUID(),
@@ -221,6 +305,10 @@ apiRouter.post('/expenses', requireAuth, async (req, res) => {
   try {
     const draft = req.body;
     const currentUserId = getSessionUserId(req)!;
+    if (!draft.groupId || !(await canAccessGroup(currentUserId, draft.groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
     const expense = {
       id: randomUUID(),
       groupId: draft.groupId,
@@ -265,9 +353,18 @@ apiRouter.post('/expenses', requireAuth, async (req, res) => {
 
 apiRouter.put('/expenses/:expenseId', requireAuth, async (req, res) => {
   try {
-    const { expenseId } = req.params;
+    const expenseId = String(req.params.expenseId);
     const draft = req.body;
     const currentUserId = getSessionUserId(req)!;
+    const existing = await Expense.findOne({ id: expenseId }).lean();
+    if (!existing) {
+      res.status(404).json({ error: 'Expense not found' });
+      return;
+    }
+    if (!(await canAccessGroup(currentUserId, existing.groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
     const updated = await Expense.findOneAndUpdate(
       { id: expenseId },
       {
@@ -312,9 +409,13 @@ apiRouter.put('/expenses/:expenseId', requireAuth, async (req, res) => {
 apiRouter.post('/expenses/:expenseId/duplicate', requireAuth, async (req, res) => {
   try {
     const currentUserId = getSessionUserId(req)!;
-    const source = await Expense.findOne({ id: req.params.expenseId }).lean();
+    const source = await Expense.findOne({ id: String(req.params.expenseId) }).lean();
     if (!source) {
       res.status(404).json({ error: 'Expense not found' });
+      return;
+    }
+    if (!(await canAccessGroup(currentUserId, source.groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
     const duplicate = {
@@ -336,7 +437,17 @@ apiRouter.post('/expenses/:expenseId/duplicate', requireAuth, async (req, res) =
 
 apiRouter.delete('/expenses/:expenseId', requireAuth, async (req, res) => {
   try {
-    await Expense.deleteOne({ id: req.params.expenseId });
+    const currentUserId = getSessionUserId(req)!;
+    const existing = await Expense.findOne({ id: String(req.params.expenseId) }).lean();
+    if (!existing) {
+      res.status(404).json({ error: 'Expense not found' });
+      return;
+    }
+    if (!(await canAccessGroup(currentUserId, existing.groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
+    await Expense.deleteOne({ id: String(req.params.expenseId) });
     res.json({ ok: true });
   } catch (error) {
     console.error(error);
@@ -356,6 +467,10 @@ apiRouter.post('/settlements/settle', requireAuth, async (req, res) => {
       return;
     }
     const currentUserId = getSessionUserId(req)!;
+    if (!groupId || !(await canAccessGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
     const record = {
       id: randomUUID(),
       groupId,
@@ -405,6 +520,10 @@ apiRouter.post('/settlements/partial', requireAuth, async (req, res) => {
       return;
     }
     const currentUserId = getSessionUserId(req)!;
+    if (!groupId || !(await canAccessGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
     const record = {
       id: randomUUID(),
       groupId,
@@ -445,16 +564,20 @@ apiRouter.post('/settlements/partial', requireAuth, async (req, res) => {
   }
 });
 
-apiRouter.delete('/settlements/:recordId', requireAdmin, async (req, res) => {
+apiRouter.delete('/settlements/:recordId', requireAuth, async (req, res) => {
   try {
-    const { recordId } = req.params;
+    const recordId = String(req.params.recordId);
+    const currentUserId = getSessionUserId(req)!;
     const existing = await SettlementRecord.findOne({ id: recordId }).lean();
     if (!existing) {
       res.status(404).json({ error: 'Settlement record not found' });
       return;
     }
+    if (!(await canAdminGroup(currentUserId, existing.groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
     await SettlementRecord.deleteOne({ id: recordId });
-    const currentUserId = getSessionUserId(req)!;
     const log = {
       id: randomUUID(),
       groupId: existing.groupId,
@@ -544,10 +667,91 @@ apiRouter.delete('/categories/:name', requireAuth, async (req, res) => {
   }
 });
 
-apiRouter.patch('/groups/:groupId/budget', requireAdmin, async (req, res) => {
+apiRouter.post('/groups', requireAdmin, async (req, res) => {
   try {
+    const { name, description = '', budgetLimit = 5000 } = req.body as {
+      name?: string;
+      description?: string;
+      budgetLimit?: number;
+    };
+    const trimmedName = String(name ?? '').trim();
+    if (!trimmedName) {
+      res.status(400).json({ error: 'Room name is required.' });
+      return;
+    }
+    const group = {
+      id: randomUUID(),
+      name: trimmedName,
+      description: String(description ?? '').trim(),
+      members: [] as string[],
+      adminIds: [] as string[],
+      budgetLimit: Number(budgetLimit) > 0 ? Number(budgetLimit) : 5000
+    };
+    await Group.create(group);
+    const log = {
+      id: randomUUID(),
+      groupId: group.id,
+      userId: getSessionUserId(req)!,
+      action: `created room ${group.name}`,
+      entity: 'group',
+      timestamp: now()
+    };
+    await ActivityLog.create(log);
+    res.status(201).json({ group, log });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to create room' });
+  }
+});
+
+apiRouter.patch('/groups/:groupId/admins', requireAdmin, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId);
+    const { memberId, isRoomAdmin } = req.body as { memberId?: string; isRoomAdmin?: boolean };
+    if (!memberId) {
+      res.status(400).json({ error: 'Member ID is required.' });
+      return;
+    }
+    const group = await Group.findOne({ id: groupId }).lean();
+    if (!group) {
+      res.status(404).json({ error: 'Room not found.' });
+      return;
+    }
+    if (isRoomAdmin && !(group.members ?? []).includes(memberId)) {
+      res.status(400).json({ error: 'Member must belong to this room first.' });
+      return;
+    }
+    const update = isRoomAdmin
+      ? { $addToSet: { adminIds: memberId } }
+      : { $pull: { adminIds: memberId } };
+    const updatedGroup = await Group.findOneAndUpdate({ id: groupId }, update, { new: true }).lean();
+    const member = await Member.findOne({ id: memberId }).lean();
+    const log = {
+      id: randomUUID(),
+      groupId,
+      userId: getSessionUserId(req)!,
+      action: `${isRoomAdmin ? 'assigned' : 'removed'} ${member?.name ?? memberId} as room admin`,
+      entity: 'group',
+      timestamp: now()
+    };
+    await ActivityLog.create(log);
+    res.json({ group: updatedGroup, log });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update room admin' });
+  }
+});
+
+apiRouter.patch('/groups/:groupId/budget', requireAuth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId);
+    const currentUserId = getSessionUserId(req)!;
+    if (!(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
     const { budgetLimit } = req.body as { budgetLimit: number };
-    const group = await Group.findOneAndUpdate({ id: req.params.groupId }, { budgetLimit }, { new: true }).lean();
+    const group = await Group.findOneAndUpdate({ id: groupId }, { budgetLimit }, { new: true }).lean();
     res.json({ group });
   } catch (error) {
     console.error(error);

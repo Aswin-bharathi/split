@@ -144,6 +144,16 @@ export const api = {
     request<{ ok: boolean; name: string }>(`/categories/${encodeURIComponent(name)}`, {
       method: 'DELETE'
     }),
+  createGroup: (body: { name: string; description?: string; budgetLimit?: number }) =>
+    request<{ group: import('./types').Group; log: import('./types').ActivityLog }>('/groups', {
+      method: 'POST',
+      body: JSON.stringify(body)
+    }),
+  toggleGroupAdmin: (groupId: string, memberId: string, isRoomAdmin: boolean) =>
+    request<{ group: import('./types').Group; log: import('./types').ActivityLog }>(`/groups/${groupId}/admins`, {
+      method: 'PATCH',
+      body: JSON.stringify({ memberId, isRoomAdmin })
+    }),
   updateBudget: (groupId: string, budgetLimit: number) =>
     request<{ group: import('./types').Group & { budgetLimit: number } }>(`/groups/${groupId}/budget`, {
       method: 'PATCH',

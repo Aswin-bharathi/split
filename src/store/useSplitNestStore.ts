@@ -51,6 +51,8 @@ type SplitNestState = {
   logout: () => Promise<void>;
   hydrate: () => Promise<void>;
   setActiveGroup: (groupId: string) => void;
+  createGroup: (name: string, description?: string, budgetLimit?: number) => Promise<void>;
+  toggleGroupAdmin: (memberId: string, isRoomAdmin: boolean) => Promise<void>;
   addMember: (name: string, password: string, email?: string, upiId?: string) => Promise<void>;
   updateMemberUpi: (memberId: string, upiId: string) => Promise<void>;
   updateMemberPassword: (memberId: string, password: string) => Promise<void>;
@@ -170,6 +172,22 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   },
 
   setActiveGroup: (groupId) => set({ activeGroupId: groupId }),
+  createGroup: async (name, description, budgetLimit) => {
+    const { group, log } = await api.createGroup({ name, description, budgetLimit });
+    set((s) => ({
+      groups: [...s.groups, group],
+      activeGroupId: group.id,
+      activityLogs: [log, ...s.activityLogs]
+    }));
+  },
+  toggleGroupAdmin: async (memberId, isRoomAdmin) => {
+    const state = get();
+    const { group, log } = await api.toggleGroupAdmin(state.activeGroupId, memberId, isRoomAdmin);
+    set((s) => ({
+      groups: s.groups.map((item) => (item.id === group.id ? group : item)),
+      activityLogs: [log, ...s.activityLogs]
+    }));
+  },
   clearError: () => set({ error: null }),
 
   addMember: async (name, password, email, upiId) => {
@@ -204,13 +222,25 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   removeMember: async (memberId) => {
     const state = get();
     const { log } = await api.removeMember(memberId, { groupId: state.activeGroupId });
-    set((s) => ({
-      members: s.members.filter((m) => m.id !== memberId),
-      groups: s.groups.map((group) =>
-        group.id === s.activeGroupId ? { ...group, members: group.members.filter((id) => id !== memberId) } : group
-      ),
-      activityLogs: [log, ...s.activityLogs]
-    }));
+    set((s) => {
+      const updatedGroups = s.groups.map((group) =>
+        group.id === s.activeGroupId
+          ? {
+              ...group,
+              members: group.members.filter((id) => id !== memberId),
+              adminIds: (group.adminIds ?? []).filter((id) => id !== memberId)
+            }
+          : group
+      );
+      const stillInAnyGroup = updatedGroups.some(
+        (group) => group.members.includes(memberId) || (group.adminIds ?? []).includes(memberId)
+      );
+      return {
+        members: stillInAnyGroup ? s.members : s.members.filter((m) => m.id !== memberId),
+        groups: updatedGroups,
+        activityLogs: [log, ...s.activityLogs]
+      };
+    });
   },
 
   addExpense: async (draft) => {
@@ -407,9 +437,15 @@ const inferLegacySettledAmount = (state: SplitNestState, record: SettlementRecor
   return settlement?.amount ?? 0;
 };
 
-export const isAdmin = (state: SplitNestState) => {
+export const isSuperAdmin = (state: SplitNestState) => {
   const member = state.members.find((m) => m.id === state.currentUserId);
   return member?.role === 'admin' || state.currentUser?.role === 'admin';
+};
+
+export const isAdmin = (state: SplitNestState) => {
+  if (isSuperAdmin(state)) return true;
+  const activeGroup = selectActiveGroup(state);
+  return Boolean(activeGroup?.adminIds?.includes(state.currentUserId));
 };
 
 export const memberRole = (members: Member[], memberId: string): MemberRole =>

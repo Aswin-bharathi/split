@@ -4,12 +4,14 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardList,
+  Copy,
   Download,
   Eye,
   EyeOff,
   FileText,
   Landmark,
   LogOut,
+  MessageCircle,
   Moon,
   MoreHorizontal,
   Pencil,
@@ -44,6 +46,7 @@ import {
 } from './lib/period';
 import {
   isAdmin,
+  isSuperAdmin,
   selectActiveGroup,
   selectBalancesForExpenses,
   selectGroupExpenses,
@@ -74,6 +77,7 @@ export default function App() {
   const group = selectActiveGroup(state);
   const expenses = selectGroupExpenses(state);
   const userIsAdmin = isAdmin(state);
+  const userIsSuperAdmin = isSuperAdmin(state);
   const [activeTab, setActiveTab] = useState<Tab>('records');
   const [editingExpense, setEditingExpense] = useState<Expense | null>(null);
   const [showEntry, setShowEntry] = useState(false);
@@ -86,6 +90,10 @@ export default function App() {
   const [sortNewestFirst, setSortNewestFirst] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
+  const [groupDialogOpen, setGroupDialogOpen] = useState(false);
+  const [newGroupName, setNewGroupName] = useState('');
+  const [newGroupDescription, setNewGroupDescription] = useState('');
+  const [newGroupBudget, setNewGroupBudget] = useState('5000');
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberPassword, setNewMemberPassword] = useState('');
   const [newMemberUpiId, setNewMemberUpiId] = useState('');
@@ -93,7 +101,7 @@ export default function App() {
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [reportType, setReportType] = useState<'group' | 'individual'>('group');
   const [reportMemberId, setReportMemberId] = useState('');
-  const [settlementMode, setSettlementMode] = useState<SettlementMode>('relationship');
+  const [settlementMode, setSettlementMode] = useState<SettlementMode>('simplified');
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -285,7 +293,11 @@ export default function App() {
           {state.currentUser && (
             <p className="mt-3 text-sm text-inkMuted">
               Signed in as <span className="font-semibold text-ink">{state.currentUser.name}</span>
-              {userIsAdmin && <span className="ml-2 rounded-md bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ADMIN</span>}
+              {userIsSuperAdmin ? (
+                <span className="ml-2 rounded-md bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">SUPER ADMIN</span>
+              ) : userIsAdmin ? (
+                <span className="ml-2 rounded-md bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ROOM ADMIN</span>
+              ) : null}
             </p>
           )}
         </div>
@@ -304,7 +316,18 @@ export default function App() {
           ))}
         </nav>
         <div className="border-t border-line p-4">
-          <label className="mb-2 block text-xs font-semibold uppercase tracking-wide text-inkMuted">Active Group</label>
+          <div className="mb-2 flex items-center justify-between">
+            <label className="block text-xs font-semibold uppercase tracking-wide text-inkMuted">Active Group</label>
+            {userIsSuperAdmin && (
+              <button
+                type="button"
+                onClick={() => setGroupDialogOpen(true)}
+                className="flex items-center gap-1 rounded-md border border-lineStrong px-2 py-0.5 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
+              >
+                <Plus size={12} /> New Room
+              </button>
+            )}
+          </div>
           <select
             className="w-full rounded-xl border border-lineStrong bg-surface2 px-3 py-2 text-sm font-medium text-ink outline-none focus:border-brand"
             value={group?.id ?? ''}
@@ -367,7 +390,7 @@ export default function App() {
                 onMenu={() => setDrawerOpen(true)}
                 theme={theme}
                 onToggleTheme={toggleTheme}
-                showGroupSelect={false}
+                showGroupSelect={state.groups.length > 1}
                 apiConnected={state.apiConnected}
               />
 
@@ -420,11 +443,13 @@ export default function App() {
 
                 {activeTab === 'budgets' && (
                   <BudgetSettlements
+                    groupName={group?.name ?? 'Group'}
                     settlements={settlements}
                     balances={balances}
                     members={state.members}
                     totalExpense={totalExpense}
                     periodMode={periodMode}
+                    periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
                     periodKey={periodKey}
                     settlementMode={settlementMode}
                     budgetLimit={budgetLimit}
@@ -445,11 +470,15 @@ export default function App() {
                     balances={balances}
                     members={state.members}
                     activeMemberIds={group?.members ?? []}
+                    groupAdminIds={group?.adminIds ?? []}
                     isAdmin={userIsAdmin}
+                    isSuperAdmin={userIsSuperAdmin}
                     currentUserId={state.currentUserId}
                     saving={saving}
                     onAdd={() => setAccountDialogOpen(true)}
+                    onCreateGroup={() => setGroupDialogOpen(true)}
                     onRemove={(id) => runAction(() => state.removeMember(id))}
+                    onToggleRoomAdmin={(memberId, isRoomAdmin) => runAction(() => state.toggleGroupAdmin(memberId, isRoomAdmin))}
                     onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                     onUpdatePassword={(memberId, password) => runAction(() => state.updateMemberPassword(memberId, password))}
                   />
@@ -552,6 +581,55 @@ export default function App() {
                   </div>
                 </Modal>
               )}
+
+              {groupDialogOpen && userIsSuperAdmin && (
+                <Modal title="CREATE NEW ROOM" onClose={() => { setGroupDialogOpen(false); setNewGroupName(''); setNewGroupDescription(''); setNewGroupBudget('5000'); }}>
+                  <div className="space-y-4">
+                    <input
+                      className="my-input w-full"
+                      placeholder="Room name (e.g. Senior Room)"
+                      value={newGroupName}
+                      onChange={(event) => setNewGroupName(event.target.value)}
+                      autoFocus
+                    />
+                    <input
+                      className="my-input w-full"
+                      placeholder="Description (optional)"
+                      value={newGroupDescription}
+                      onChange={(event) => setNewGroupDescription(event.target.value)}
+                    />
+                    <input
+                      type="number"
+                      min="1"
+                      className="my-input w-full"
+                      placeholder="Weekly budget limit (₹)"
+                      value={newGroupBudget}
+                      onChange={(event) => setNewGroupBudget(event.target.value)}
+                    />
+                    <p className="text-xs text-inkMuted">
+                      After creating the room, add their roommates and assign one member as Room Admin.
+                    </p>
+                    <button
+                      className="my-btn w-full py-4 text-2xl"
+                      disabled={saving || !newGroupName.trim()}
+                      onClick={() =>
+                        runAction(async () => {
+                          const name = newGroupName.trim();
+                          if (!name) return;
+                          await state.createGroup(name, newGroupDescription.trim() || undefined, Number(newGroupBudget) || 5000);
+                          setNewGroupName('');
+                          setNewGroupDescription('');
+                          setNewGroupBudget('5000');
+                          setGroupDialogOpen(false);
+                          setActiveTab('accounts');
+                        })
+                      }
+                    >
+                      {saving ? 'CREATING...' : 'CREATE ROOM'}
+                    </button>
+                  </div>
+                </Modal>
+              )}
             </>
           )}
         </main>
@@ -638,13 +716,14 @@ const paymentApps = [
 ] as const;
 
 function BudgetSettlements({
-  settlements, balances, members, totalExpense, periodMode, periodKey, settlementMode, saving, isAdmin,
+  groupName, settlements, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, isAdmin,
   settlementRecords, onSettlementModeChange, onSettle, onPartial, onUndo, settlementHistory
 }: {
+  groupName: string;
   settlements: ReturnType<typeof selectSettlementsForExpenses>;
   balances: ReturnType<typeof selectBalancesForExpenses>;
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  totalExpense: number; periodMode: PeriodMode; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean;
+  totalExpense: number; periodMode: PeriodMode; periodLabel: string; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean;
   settlementMode: SettlementMode; onSettlementModeChange: (mode: SettlementMode) => void;
   settlementRecords: ReturnType<typeof useSplitNestStore.getState>['settlementRecords'];
   onSettle: (from: string, to: string, amount: number) => Promise<void> | void; onPartial: (from: string, to: string, amount: number) => Promise<void> | void;
@@ -657,6 +736,46 @@ function BudgetSettlements({
   const [partialInput, setPartialInput] = useState('');
   const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number; isPartial: boolean } | null>(null);
   const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
+  const [copiedSummary, setCopiedSummary] = useState(false);
+
+  const buildChatSummary = () => {
+    const modeTitle = settlementMode === 'simplified' ? 'Optimized (Fewest Transfers)' : 'Relationship (Direct)';
+    const lines: string[] = [
+      `*${groupName} — ${periodLabel}*`,
+      `Total Spent: ${currency.format(totalExpense)}`,
+      '',
+      '*Per-Person Breakdown:*',
+      ...balances.map(
+        (b) => `• ${memberName(members, b.memberId)}: Paid ${currency.format(b.paid)} | Share ${currency.format(b.consumed)}`
+      ),
+      '',
+      `*Settlements (${modeTitle}):*`
+    ];
+    if (settlements.length === 0) {
+      lines.push('All settled for this period!');
+    } else {
+      for (const s of settlements) {
+        lines.push(`• ${memberName(members, s.from)} -> ${memberName(members, s.to)}: ${currency.format(s.amount)}`);
+      }
+      if (settlementMode === 'simplified') {
+        lines.push(
+          '',
+          'Note: Optimized cancels out middlemen to reduce transfers (e.g., if A owes B ₹100 and B owes C ₹100, A pays C ₹100 directly). Everyone\'s final balance stays the same.'
+        );
+      }
+    }
+    return lines.join('\n');
+  };
+
+  const handleCopySummary = async () => {
+    try {
+      await navigator.clipboard.writeText(buildChatSummary());
+      setCopiedSummary(true);
+      setTimeout(() => setCopiedSummary(false), 2000);
+    } catch {
+      // Clipboard API unavailable
+    }
+  };
 
   const openSettleModal = (from: string, to: string, amount: number, isPartial = false) => {
     setSettleTarget({ from, to, amount, isPartial });
@@ -687,9 +806,38 @@ function BudgetSettlements({
   return (
     <section className="space-y-6 lg:max-w-3xl">
       <SettlementSummary balances={balances} members={members} periodMode={periodMode} totalExpense={totalExpense} />
-      <MyMoneyTitle>SETTLEMENT DETAILS</MyMoneyTitle>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <MyMoneyTitle>SETTLEMENT DETAILS</MyMoneyTitle>
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopySummary}
+            className="flex items-center gap-1.5 rounded-xl border border-lineStrong bg-surface px-3.5 py-2 text-sm font-semibold text-ink transition hover:border-brand hover:bg-brandSoft hover:text-brandText"
+          >
+            {copiedSummary ? <Check size={16} className="text-positive" /> : <Copy size={16} />}
+            {copiedSummary ? 'Copied!' : 'Copy Summary'}
+          </button>
+          <a
+            href={`https://wa.me/?text=${encodeURIComponent(buildChatSummary())}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 rounded-xl border border-brand bg-brandSoft px-3.5 py-2 text-sm font-semibold text-brandText transition hover:bg-brand hover:text-white"
+          >
+            <MessageCircle size={16} />
+            WhatsApp
+          </a>
+        </div>
+      </div>
       <div className="rounded-xl border-2 border-line bg-surface p-4">
         <div className="grid grid-cols-2 gap-2">
+          <button
+            className={`rounded-lg border-2 px-3 py-3 text-sm font-semibold transition ${
+              settlementMode === 'simplified' ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
+            }`}
+            onClick={() => onSettlementModeChange('simplified')}
+          >
+            Optimized (Recommended)
+          </button>
           <button
             className={`rounded-lg border-2 px-3 py-3 text-sm font-semibold transition ${
               settlementMode === 'relationship' ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
@@ -698,20 +846,21 @@ function BudgetSettlements({
           >
             Relationship
           </button>
-          <button
-            className={`rounded-lg border-2 px-3 py-3 text-sm font-semibold transition ${
-              settlementMode === 'simplified' ? 'border-brand bg-brandSoft text-brandText' : 'border-line text-inkMuted'
-            }`}
-            onClick={() => onSettlementModeChange('simplified')}
-          >
-            Optimized
-          </button>
         </div>
-        <p className="mt-3 text-sm text-inkMuted">
-          {settlementMode === 'relationship'
-            ? 'Shows direct payback based on who paid for whose share. Best for discussion and clarity.'
-            : 'Combines balances into the fewest transfers after everyone agrees to simplify payments.'}
-        </p>
+        {settlementMode === 'simplified' ? (
+          <div className="mt-3 space-y-2 rounded-lg border border-line bg-surface2/60 p-3 text-sm text-inkMuted">
+            <p>
+              <span className="font-semibold text-ink">How Optimized works:</span> Combines everyone&apos;s net balances into the fewest total UPI transfers so roommates don&apos;t have to send multiple small payments.
+            </p>
+            <p className="text-xs leading-relaxed">
+              <span className="font-semibold text-ink">Example:</span> Suppose <span className="font-medium text-ink">A owes B ₹100</span> and <span className="font-medium text-ink">B owes C ₹100</span>. Relationship shows 2 transfers (A → B ₹100, B → C ₹100), whereas <span className="font-medium text-brandText">Optimized</span> cancels out the middleman and shows just 1 transfer: <span className="font-medium text-ink">A → C ₹100</span>. Everyone&apos;s final balance is identical!
+            </p>
+          </div>
+        ) : (
+          <p className="mt-3 rounded-lg border border-line bg-surface2/60 p-3 text-sm text-inkMuted">
+            <span className="font-semibold text-ink">How Relationship works:</span> Shows direct expense-by-expense payback between two people based on who paid for whose share. Best when you want to see individual bill-level debts.
+          </p>
+        )}
       </div>
       <div className="space-y-4">
         {settlements.length === 0 && <p className="text-2xl">Everyone is settled.</p>}
@@ -930,10 +1079,11 @@ function BudgetSettlements({
   );
 }
 
-function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUserId, saving, onAdd, onRemove, onUpdateUpi, onUpdatePassword }: {
+function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, isAdmin, isSuperAdmin, currentUserId, saving, onAdd, onCreateGroup, onRemove, onToggleRoomAdmin, onUpdateUpi, onUpdatePassword }: {
   balances: ReturnType<typeof selectBalancesForExpenses>; members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  activeMemberIds: string[]; isAdmin: boolean; currentUserId: string; saving: boolean;
-  onAdd: () => void; onRemove: (id: string) => void;
+  activeMemberIds: string[]; groupAdminIds: string[]; isAdmin: boolean; isSuperAdmin: boolean; currentUserId: string; saving: boolean;
+  onAdd: () => void; onCreateGroup: () => void; onRemove: (id: string) => void;
+  onToggleRoomAdmin: (memberId: string, isRoomAdmin: boolean) => Promise<void> | void;
   onUpdateUpi: (memberId: string, upiId: string) => Promise<void> | void;
   onUpdatePassword: (memberId: string, password: string) => Promise<void> | void;
 }) {
@@ -943,7 +1093,7 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
   const [editingPwdMemberId, setEditingPwdMemberId] = useState<string | null>(null);
   const [pwdValue, setPwdValue] = useState('');
   const [showPwd, setShowPwd] = useState(false);
-  const adminMember = members.find((m) => m.role === 'admin');
+  const roomAdmins = members.filter((m) => m.role === 'admin' || groupAdminIds.includes(m.id));
   const activeBalances = balances.filter((balance) => activeMemberIds.includes(balance.memberId));
 
   const startEditUpi = (memberId: string, currentUpi = '') => {
@@ -961,26 +1111,48 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
 
   return (
     <section className="lg:max-w-3xl">
-      <h2 className="mb-2 text-3xl font-bold">Roommates</h2>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-3">
+        <h2 className="text-3xl font-bold">Roommates</h2>
+        {isSuperAdmin && (
+          <button
+            type="button"
+            onClick={onCreateGroup}
+            className="flex items-center gap-1.5 rounded-xl border border-lineStrong bg-surface px-3.5 py-2 text-sm font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
+          >
+            <Plus size={16} /> Create Room
+          </button>
+        )}
+      </div>
       <p className="mb-6 text-inkMuted">
-        {adminMember ? `${adminMember.name} is admin and can edit or delete any expense.` : 'Admin can edit or delete any expense.'}{' '}
+        {roomAdmins.length > 0
+          ? `${roomAdmins.map((m) => m.name).join(', ')} ${roomAdmins.length === 1 ? 'has' : 'have'} admin control for this room.`
+          : 'Room admin can manage members, UPI IDs, and settlements.'}{' '}
         All members can add expenses.
       </p>
+      {activeBalances.length === 0 && (
+        <p className="mb-6 rounded-xl border border-line bg-surface p-5 text-center text-inkMuted">
+          No members in this room yet. Click <span className="font-semibold text-ink">ADD MEMBER</span> below to add roommates.
+        </p>
+      )}
       <div className="grid gap-5 sm:grid-cols-2">
         {activeBalances.map((balance) => {
           const member = members.find((m) => m.id === balance.memberId);
           const owes = balance.balance < -0.009;
           const receives = balance.balance > 0.009;
-          const canRemove = isAdmin && member?.role !== 'admin' && balance.memberId !== currentUserId;
+          const isMemberSuperAdmin = member?.role === 'admin';
+          const isMemberRoomAdmin = groupAdminIds.includes(balance.memberId);
+          const canRemove = isAdmin && !isMemberSuperAdmin && balance.memberId !== currentUserId;
           return (
             <article key={balance.memberId} className="relative flex items-center gap-5 rounded-xl border-2 border-line bg-surface p-4">
               <MoneyIcon />
               <div className="min-w-0 flex-1">
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
                   <h3 className="truncate text-[clamp(1.2rem,5vw,1.5rem)] font-semibold">{memberName(members, balance.memberId)}</h3>
-                  {member?.role === 'admin' && (
+                  {isMemberSuperAdmin ? (
                     <span className="rounded bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ADMIN</span>
-                  )}
+                  ) : isMemberRoomAdmin ? (
+                    <span className="rounded bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ROOM ADMIN</span>
+                  ) : null}
                 </div>
                 <p className="mt-2 text-sm text-inkMuted">
                   Paid: <span className="text-positive">{currency.format(balance.paid)}</span>
@@ -1013,6 +1185,16 @@ function AccountsScreen({ balances, members, activeMemberIds, isAdmin, currentUs
                       onClick={() => startEditPassword(balance.memberId)}
                     >
                       Change Password
+                    </button>
+                  )}
+                  {isSuperAdmin && !isMemberSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      className="rounded-lg border border-lineStrong px-2.5 py-1 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
+                      onClick={() => onToggleRoomAdmin(balance.memberId, !isMemberRoomAdmin)}
+                    >
+                      {isMemberRoomAdmin ? 'Remove Room Admin' : 'Make Room Admin'}
                     </button>
                   )}
                 </div>

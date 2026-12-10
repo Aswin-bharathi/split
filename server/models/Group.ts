@@ -6,6 +6,7 @@ const groupSchema = new Schema(
     name: { type: String, required: true },
     description: { type: String, default: '' },
     members: { type: [String], default: [] },
+    adminIds: { type: [String], default: [] },
     budgetLimit: { type: Number, default: 5000 }
   },
   { versionKey: false }

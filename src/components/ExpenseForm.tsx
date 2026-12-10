@@ -66,6 +66,7 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
   const [splitMethod, setSplitMethod] = useState<SplitMethod>('equal');
   const [notes, setNotes] = useState('');
   const [memberValues, setMemberValues] = useState<Record<string, string>>(() => blankValues(members));
+  const [lastQuantities, setLastQuantities] = useState<Record<string, string>>(() => blankValues(members));
   const [storedValue, setStoredValue] = useState<number | null>(null);
   const [pendingOperator, setPendingOperator] = useState<string | null>(null);
   const amount = Number(amountText) || 0;
@@ -149,7 +150,24 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
 
   const changeMethod = (method: SplitMethod) => {
     setSplitMethod(method);
-    setMemberValues(valuesForMethod(method, members, amount));
+    const nextValues = valuesForMethod(method, members, amount);
+    setMemberValues(nextValues);
+    if (method === 'quantity') {
+      setLastQuantities(nextValues);
+    }
+  };
+
+  const toggleQuantityMember = (memberId: string, checked: boolean) => {
+    if (checked) {
+      const restored = Number(lastQuantities[memberId]) > 0 ? lastQuantities[memberId] : '1';
+      setMemberValues((current) => ({ ...current, [memberId]: restored }));
+    } else {
+      const currentVal = memberValues[memberId];
+      if (Number(currentVal) > 0) {
+        setLastQuantities((prev) => ({ ...prev, [memberId]: currentVal }));
+      }
+      setMemberValues((current) => ({ ...current, [memberId]: '0' }));
+    }
   };
 
   const clearAmount = () => {
@@ -195,7 +213,7 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
         <span className="text-xs font-bold uppercase tracking-wider text-inkMuted">
           {editingExpense ? 'EDIT EXPENSE' : 'ADD EXPENSE'}
         </span>
-        <button className="flex items-center gap-1.5 text-brandText transition hover:opacity-80 disabled:opacity-40" onClick={submit} disabled={amount <= 0 || saving || !category}>
+        <button className="flex items-center gap-1.5 text-brandText transition hover:opacity-80 disabled:opacity-40" onClick={submit} disabled={amount <= 0 || saving || !category || (splitMethod === 'quantity' && splitTotal <= 0)}>
           <Check size={20} /> {saving ? 'SAVING...' : 'SAVE'}
         </button>
       </div>
@@ -266,17 +284,43 @@ export function ExpenseForm({ members, editingExpense, expenseCategories = [], o
           </div>
           {splitMethod !== 'equal' && (
             <div className="grid gap-2">
-              {members.map((member) => (
-                <label key={member.id} className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 text-sm text-inkMuted sm:grid-cols-[1fr_96px]">
-                  <span className="truncate">{memberName(members, member.id)}</span>
-                  <input
-                    className="rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-right text-ink outline-none focus:border-brand"
-                    inputMode="decimal"
-                    value={memberValues[member.id] ?? ''}
-                    onChange={(event) => setMemberValues((current) => ({ ...current, [member.id]: event.target.value }))}
-                  />
-                </label>
-              ))}
+              {members.map((member) => {
+                const isQuantity = splitMethod === 'quantity';
+                const qtyValue = Number(memberValues[member.id]) || 0;
+                const isIncluded = !isQuantity || qtyValue > 0;
+
+                return (
+                  <div key={member.id} className="grid grid-cols-[minmax(0,1fr)_5.5rem] items-center gap-2 text-sm text-inkMuted sm:grid-cols-[1fr_96px]">
+                    <label className={`flex min-w-0 items-center gap-2.5 ${isQuantity ? 'cursor-pointer' : ''} ${!isIncluded ? 'opacity-50' : ''}`}>
+                      {isQuantity && (
+                        <input
+                          type="checkbox"
+                          checked={isIncluded}
+                          onChange={(event) => toggleQuantityMember(member.id, event.target.checked)}
+                          className="size-4 shrink-0 cursor-pointer rounded border-lineStrong accent-emerald-500"
+                          aria-label={`Include ${memberName(members, member.id)}`}
+                        />
+                      )}
+                      <span className={`truncate ${!isIncluded ? 'line-through' : 'text-ink'}`}>
+                        {memberName(members, member.id)}
+                      </span>
+                    </label>
+                    <input
+                      className={`rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-right text-ink outline-none focus:border-brand ${!isIncluded ? 'opacity-50' : ''}`}
+                      inputMode="decimal"
+                      disabled={isQuantity && !isIncluded}
+                      value={memberValues[member.id] ?? ''}
+                      onChange={(event) => {
+                        const val = event.target.value;
+                        setMemberValues((current) => ({ ...current, [member.id]: val }));
+                        if (isQuantity && Number(val) > 0) {
+                          setLastQuantities((prev) => ({ ...prev, [member.id]: val }));
+                        }
+                      }}
+                    />
+                  </div>
+                );
+              })}
             </div>
           )}
           <p className="flex items-center gap-2 text-xs text-inkMuted sm:text-sm"><NotebookText size={16} /> {splitHint}</p>
