@@ -10,6 +10,7 @@ import {
   EyeOff,
   FileText,
   Landmark,
+  Lock,
   LogOut,
   MessageCircle,
   Moon,
@@ -22,11 +23,12 @@ import {
   Tag,
   Trash2,
   Undo2,
+  Unlock,
   WalletCards,
   X
 } from 'lucide-react';
-import { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
-import { useTheme } from './lib/theme';
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { ACCENT_OPTIONS, useTheme } from './lib/theme';
 import { AppHeader } from './components/AppHeader';
 import { ExpenseForm } from './components/ExpenseForm';
 import { ExpenseTimeline } from './components/ExpenseTimeline';
@@ -48,6 +50,7 @@ import {
   isAdmin,
   isSuperAdmin,
   selectActiveGroup,
+  selectAllTimeUnsettled,
   selectBalancesForExpenses,
   selectGroupExpenses,
   selectOutstandingBalancesForExpenses,
@@ -72,7 +75,7 @@ const navItems: { tab: Tab; label: string; icon: typeof ClipboardList }[] = [
 ];
 
 export default function App() {
-  const { theme, toggleTheme } = useTheme();
+  const { theme, toggleTheme, accent, setAccent } = useTheme();
   const state = useSplitNestStore();
   const group = selectActiveGroup(state);
   const expenses = selectGroupExpenses(state);
@@ -87,8 +90,13 @@ export default function App() {
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string | null>(null);
+  const [ownerFilter, setOwnerFilter] = useState<'all' | 'paid_by_me' | 'my_share'>('all');
   const [sortNewestFirst, setSortNewestFirst] = useState(true);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const [pwaUpdateFn, setPwaUpdateFn] = useState<(() => void) | null>(null);
+  const [undoDeletedExpense, setUndoDeletedExpense] = useState<Expense | null>(null);
+  const undoTimerRef = useRef<number | null>(null);
   const [accountDialogOpen, setAccountDialogOpen] = useState(false);
   const [groupDialogOpen, setGroupDialogOpen] = useState(false);
   const [newGroupName, setNewGroupName] = useState('');
@@ -109,6 +117,17 @@ export default function App() {
     void state.checkAuth();
   }, []);
 
+  useEffect(() => {
+    const handler = (event: Event) => {
+      const custom = event as CustomEvent<() => void>;
+      if (typeof custom.detail === 'function') {
+        setPwaUpdateFn(() => custom.detail);
+      }
+    };
+    window.addEventListener('splitnest:pwa-update', handler);
+    return () => window.removeEventListener('splitnest:pwa-update', handler);
+  }, []);
+
   const { start: periodStart, end: periodEnd } = useMemo(
     () => getPeriodRange(periodMode, periodAnchor),
     [periodMode, periodAnchor]
@@ -118,10 +137,32 @@ export default function App() {
     [periodMode, periodStart, periodEnd]
   );
 
+  const isPeriodLocked = Boolean(group?.lockedPeriods?.includes(periodKey));
+
   const periodExpenses = useMemo(
     () => expenses.filter((expense) => isDateInPeriod(expense.date, periodStart, periodEnd)),
     [expenses, periodStart, periodEnd]
   );
+
+  const prevPeriodTotal = useMemo(() => {
+    const prevAnchor = shiftPeriod(periodMode, periodAnchor, -1);
+    const { start, end } = getPeriodRange(periodMode, prevAnchor);
+    return expenses
+      .filter((expense) => isDateInPeriod(expense.date, start, end))
+      .reduce((sum, e) => sum + e.amount, 0);
+  }, [expenses, periodMode, periodAnchor]);
+
+  const personalMonthlyCost = useMemo(() => {
+    const monthPrefix = new Date().toISOString().slice(0, 7);
+    return expenses
+      .filter((e) => e.date.startsWith(monthPrefix))
+      .reduce((sum, e) => {
+        const mine = e.participants.find((p) => p.memberId === state.currentUserId);
+        return sum + (mine?.share ?? 0);
+      }, 0);
+  }, [expenses, state.currentUserId]);
+
+  const allTimeUnsettled = useMemo(() => selectAllTimeUnsettled(state), [state]);
 
   const balances = useMemo(
     () => selectOutstandingBalancesForExpenses(state, periodExpenses, periodKey),
@@ -144,6 +185,13 @@ export default function App() {
       periodExpenses
         .filter((expense) => (categoryFilter ? expense.category === categoryFilter : true))
         .filter((expense) => {
+          if (ownerFilter === 'paid_by_me') return expense.paidBy === state.currentUserId;
+          if (ownerFilter === 'my_share') {
+            return expense.participants.some((p) => p.memberId === state.currentUserId && p.share > 0);
+          }
+          return true;
+        })
+        .filter((expense) => {
           if (!normalizedSearch) return true;
           return [expense.title, expense.category, expense.notes, memberName(state.members, expense.paidBy)]
             .filter(Boolean)
@@ -153,7 +201,7 @@ export default function App() {
           const diff = new Date(b.date).getTime() - new Date(a.date).getTime();
           return sortNewestFirst ? diff : -diff;
         }),
-    [periodExpenses, normalizedSearch, categoryFilter, sortNewestFirst, state.members]
+    [periodExpenses, normalizedSearch, categoryFilter, ownerFilter, sortNewestFirst, state.members, state.currentUserId]
   );
 
   const totalExpense = periodExpenses.reduce((sum, expense) => sum + expense.amount, 0);
@@ -196,6 +244,34 @@ export default function App() {
       setSaving(false);
     }
   }, []);
+
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await state.hydrate();
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  const handleDeleteWithUndo = (expense: Expense) =>
+    runAction(async () => {
+      await state.deleteExpense(expense.id);
+      setUndoDeletedExpense(expense);
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      undoTimerRef.current = window.setTimeout(() => {
+        setUndoDeletedExpense(null);
+      }, 5000);
+    });
+
+  const handleUndoDelete = () =>
+    runAction(async () => {
+      if (!undoDeletedExpense) return;
+      const toRestore = undoDeletedExpense;
+      setUndoDeletedExpense(null);
+      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+      await state.restoreExpense(toRestore);
+    });
 
   const openEntry = (expense?: Expense, category?: string) => {
     setEditingExpense(expense ?? null);
@@ -333,6 +409,22 @@ export default function App() {
               <option key={g.id} value={g.id}>{g.name}</option>
             ))}
           </select>
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <span className="text-xs font-medium text-inkMuted">Accent</span>
+            <div className="flex items-center gap-1.5">
+              {ACCENT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.label}
+                  aria-label={`Accent ${opt.label}`}
+                  onClick={() => setAccent(opt.id)}
+                  className={`size-5 rounded-full border-2 transition ${accent === opt.id ? 'scale-110 border-ink' : 'border-transparent opacity-75 hover:opacity-100'}`}
+                  style={{ backgroundColor: opt.swatch }}
+                />
+              ))}
+            </div>
+          </div>
           <button
             className="mt-3 flex w-full items-center justify-center gap-2 rounded-xl border border-negative/40 px-4 py-2 text-sm font-semibold text-negative transition hover:bg-negative/10"
             onClick={() => state.logout()}
@@ -345,6 +437,18 @@ export default function App() {
 
       <div className="flex min-h-screen flex-1 flex-col">
         <main className="mx-auto w-full max-w-6xl flex-1 overflow-x-hidden pb-28 lg:pb-8">
+          {pwaUpdateFn && (
+            <div className="mx-3 mt-3 flex items-center justify-between gap-3 rounded-xl border border-brand bg-brandSoft px-4 py-2.5 sm:mx-5">
+              <p className="text-sm font-medium text-brandText">New app update is ready.</p>
+              <button
+                type="button"
+                onClick={() => pwaUpdateFn()}
+                className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white transition hover:opacity-90"
+              >
+                Tap to refresh
+              </button>
+            </div>
+          )}
           {actionError && (
             <div className="mx-3 mt-3 flex items-center justify-between rounded-xl border border-negative/50 bg-negative/10 px-4 py-3 sm:mx-5">
               <p className="text-sm text-negative">{actionError}</p>
@@ -355,6 +459,9 @@ export default function App() {
           {showEntry ? (
             <ExpenseForm
               members={activeMembers}
+              currentUserId={state.currentUserId}
+              awayMemberIds={group?.awayMemberIds ?? []}
+              pastExpenses={expenses}
               editingExpense={editingExpense}
               expenseCategories={state.expenseCategories}
               onCancelEdit={() => { setEditingExpense(null); setShowEntry(false); }}
@@ -386,13 +493,49 @@ export default function App() {
                 onMenu={() => setDrawerOpen(true)}
                 theme={theme}
                 onToggleTheme={toggleTheme}
+                onRefresh={handleRefresh}
+                refreshing={refreshing}
                 showGroupSelect={state.groups.length > 1}
                 apiConnected={state.apiConnected}
               />
 
               <section className="px-3 pt-6 sm:px-5 sm:pt-8 lg:px-8">
                 {activeTab === 'records' && (
-                  <div className="space-y-6">
+                  <div className="space-y-5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {([
+                          { id: 'all', label: 'All' },
+                          { id: 'paid_by_me', label: 'Paid by Me' },
+                          { id: 'my_share', label: 'My Share' }
+                        ] as const).map((chip) => (
+                          <button
+                            key={chip.id}
+                            type="button"
+                            onClick={() => setOwnerFilter(chip.id)}
+                            className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
+                              ownerFilter === chip.id
+                                ? 'border-brand bg-brandSoft text-brandText'
+                                : 'border-lineStrong bg-surface text-inkMuted hover:text-ink'
+                            }`}
+                          >
+                            {chip.label}
+                          </button>
+                        ))}
+                      </div>
+                      {prevPeriodTotal > 0 && (
+                        <span className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-inkMuted">
+                          {totalExpense <= prevPeriodTotal
+                            ? `${currency.format(prevPeriodTotal - totalExpense)} less than prev ${periodMode.replace('ly', '')}`
+                            : `${currency.format(totalExpense - prevPeriodTotal)} more than prev ${periodMode.replace('ly', '')}`}
+                        </span>
+                      )}
+                    </div>
+                    {isPeriodLocked && (
+                      <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-300">
+                        <Lock size={14} /> This period is locked by Admin. Expenses cannot be added, edited, or deleted.
+                      </div>
+                    )}
                     <SettlementSummary
                       balances={balances}
                       members={state.members}
@@ -402,8 +545,8 @@ export default function App() {
                     <ExpenseTimeline
                       expenses={visibleExpenses}
                       members={state.members}
-                      canManage={Boolean(state.currentUser)}
-                      onDelete={(id) => runAction(() => state.deleteExpense(id))}
+                      canManage={Boolean(state.currentUser) && !isPeriodLocked}
+                      onDelete={handleDeleteWithUndo}
                       onDuplicate={(id) => runAction(() => state.duplicateExpense(id))}
                       onEdit={openEntry}
                     />
@@ -427,6 +570,11 @@ export default function App() {
                         <Analytics expenses={periodExpenses} members={state.members} balances={balances} />
                       </Suspense>
                       <div className="space-y-6">
+                        <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
+                          <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">Your Share This Month</p>
+                          <p className="mt-1 text-2xl font-bold text-brandText">{currency.format(personalMonthlyCost)}</p>
+                          <p className="mt-1 text-xs text-inkMuted">Total personal consumption across {group?.name ?? 'this room'} this month.</p>
+                        </div>
                         <AccountAnalysis
                           balances={balances}
                           members={state.members}
@@ -441,6 +589,8 @@ export default function App() {
                   <BudgetSettlements
                     groupName={group?.name ?? 'Group'}
                     settlements={settlements}
+                    allTimeUnsettled={allTimeUnsettled}
+                    periodExpenses={periodExpenses}
                     balances={balances}
                     members={state.members}
                     totalExpense={totalExpense}
@@ -451,9 +601,11 @@ export default function App() {
                     budgetLimit={budgetLimit}
                     saving={saving}
                     isAdmin={userIsAdmin}
+                    isPeriodLocked={isPeriodLocked}
                     settlementRecords={state.settlementRecords.filter((record) => record.groupId === (group?.id ?? '') && record.periodKey === periodKey)}
                     settlementHistory={groupActivityLogs.filter((log) => log.entity === 'settlement')}
                     onSettlementModeChange={setSettlementMode}
+                    onToggleLock={() => runAction(() => state.toggleGroupLock(periodKey, !isPeriodLocked))}
                     onPartial={(from, to, amount) => runAction(() => state.markSettlementPartial(from, to, amount, periodKey))}
                     onSettle={(from, to, amount) => runAction(() => state.markSettlementSettled(from, to, amount, periodKey))}
                     onUndo={(recordId) => runAction(() => state.undoSettlement(recordId))}
@@ -467,6 +619,7 @@ export default function App() {
                     members={state.members}
                     activeMemberIds={group?.members ?? []}
                     groupAdminIds={group?.adminIds ?? []}
+                    awayMemberIds={group?.awayMemberIds ?? []}
                     isAdmin={userIsAdmin}
                     isSuperAdmin={userIsSuperAdmin}
                     currentUserId={state.currentUserId}
@@ -475,6 +628,7 @@ export default function App() {
                     onCreateGroup={() => setGroupDialogOpen(true)}
                     onRemove={(id) => runAction(() => state.removeMember(id))}
                     onToggleRoomAdmin={(memberId, isRoomAdmin) => runAction(() => state.toggleGroupAdmin(memberId, isRoomAdmin))}
+                    onToggleAway={(memberId, away) => runAction(() => state.toggleMemberAway(memberId, away))}
                     onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                     onUpdatePassword={(memberId, password) => runAction(() => state.updateMemberPassword(memberId, password))}
                   />
@@ -630,15 +784,30 @@ export default function App() {
           )}
         </main>
 
+        {undoDeletedExpense && (
+          <div className="fixed bottom-24 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 rounded-xl border border-lineStrong bg-surface px-4 py-2.5 shadow-xl lg:bottom-8">
+            <span className="text-sm text-ink">Deleted &ldquo;{undoDeletedExpense.title}&rdquo;</span>
+            <button
+              type="button"
+              onClick={handleUndoDelete}
+              className="rounded-lg bg-brand px-3 py-1 text-xs font-semibold text-white transition hover:opacity-90"
+            >
+              Undo
+            </button>
+          </div>
+        )}
+
         {!showEntry && (
           <>
-            <button
-              className="fixed bottom-24 right-5 z-20 grid size-14 place-items-center rounded-full bg-brand text-3xl font-bold leading-none text-white shadow-lg transition hover:opacity-90 sm:bottom-28 sm:right-8 sm:size-16 lg:bottom-8 lg:right-8"
-              onClick={() => openEntry()}
-              aria-label="Add expense"
-            >
-              +
-            </button>
+            {!isPeriodLocked && (
+              <button
+                className="fixed bottom-24 right-5 z-20 grid size-14 place-items-center rounded-full bg-brand text-3xl font-bold leading-none text-white shadow-lg transition hover:opacity-90 sm:bottom-28 sm:right-8 sm:size-16 lg:bottom-8 lg:right-8"
+                onClick={() => openEntry()}
+                aria-label="Add expense"
+              >
+                +
+              </button>
+            )}
             <BottomNav activeTab={activeTab} onChange={setActiveTab} />
           </>
         )}
@@ -712,16 +881,19 @@ const paymentApps = [
 ] as const;
 
 function BudgetSettlements({
-  groupName, settlements, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, isAdmin,
-  settlementRecords, onSettlementModeChange, onSettle, onPartial, onUndo, settlementHistory
+  groupName, settlements, allTimeUnsettled, periodExpenses, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, isAdmin, isPeriodLocked,
+  settlementRecords, onSettlementModeChange, onToggleLock, onSettle, onPartial, onUndo, settlementHistory
 }: {
   groupName: string;
   settlements: ReturnType<typeof selectSettlementsForExpenses>;
+  allTimeUnsettled: ReturnType<typeof selectAllTimeUnsettled>;
+  periodExpenses: Expense[];
   balances: ReturnType<typeof selectBalancesForExpenses>;
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  totalExpense: number; periodMode: PeriodMode; periodLabel: string; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean;
+  totalExpense: number; periodMode: PeriodMode; periodLabel: string; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean; isPeriodLocked: boolean;
   settlementMode: SettlementMode; onSettlementModeChange: (mode: SettlementMode) => void;
   settlementRecords: ReturnType<typeof useSplitNestStore.getState>['settlementRecords'];
+  onToggleLock: () => Promise<void> | void;
   onSettle: (from: string, to: string, amount: number) => Promise<void> | void; onPartial: (from: string, to: string, amount: number) => Promise<void> | void;
   onUndo: (recordId: string) => void;
   onUpdateUpi?: (memberId: string, upiId: string) => Promise<void> | void;
@@ -733,6 +905,13 @@ function BudgetSettlements({
   const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number; isPartial: boolean } | null>(null);
   const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
   const [copiedSummary, setCopiedSummary] = useState(false);
+  const [showAllTimeUnsettled, setShowAllTimeUnsettled] = useState(false);
+  const [inspectTarget, setInspectTarget] = useState<{ from: string; to: string; amount: number } | null>(null);
+
+  const nextToPayMember = useMemo(() => {
+    const sorted = [...balances].sort((a, b) => a.balance - b.balance);
+    return sorted[0] && sorted[0].balance < -0.009 ? sorted[0] : null;
+  }, [balances]);
 
   const buildChatSummary = () => {
     const modeTitle = settlementMode === 'simplified' ? 'Optimized (Fewest Transfers)' : 'Relationship (Direct)';
@@ -804,7 +983,33 @@ function BudgetSettlements({
       <SettlementSummary balances={balances} members={members} periodMode={periodMode} totalExpense={totalExpense} />
       <div className="flex flex-wrap items-center justify-between gap-3">
         <MyMoneyTitle>SETTLEMENT DETAILS</MyMoneyTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowAllTimeUnsettled((prev) => !prev)}
+            className={`rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+              showAllTimeUnsettled
+                ? 'border-brand bg-brandSoft text-brandText'
+                : 'border-lineStrong bg-surface text-inkMuted hover:border-brand hover:text-ink'
+            }`}
+          >
+            {showAllTimeUnsettled ? 'Hide All-Time Unsettled' : 'All-Time Unsettled'}
+          </button>
+          {isAdmin && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={onToggleLock}
+              className={`flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-semibold transition ${
+                isPeriodLocked
+                  ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                  : 'border-lineStrong bg-surface text-inkMuted hover:border-brand hover:text-ink'
+              }`}
+            >
+              {isPeriodLocked ? <Unlock size={14} /> : <Lock size={14} />}
+              {isPeriodLocked ? 'Unlock Week' : 'Lock Week'}
+            </button>
+          )}
           <button
             type="button"
             onClick={handleCopySummary}
@@ -824,6 +1029,46 @@ function BudgetSettlements({
           </a>
         </div>
       </div>
+
+      {isPeriodLocked && (
+        <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-300">
+          <Lock size={14} /> This period is locked by Admin. Settlements cannot be modified until unlocked.
+        </div>
+      )}
+
+      {showAllTimeUnsettled && (
+        <div className="rounded-xl border-2 border-brand/40 bg-surface p-4">
+          <div className="mb-2 flex items-center justify-between">
+            <h3 className="text-sm font-bold uppercase tracking-wide text-brandText">All-Time Unsettled Carry-Forward</h3>
+            <span className="text-xs text-inkMuted">Across all weeks</span>
+          </div>
+          {allTimeUnsettled.length === 0 ? (
+            <p className="text-sm text-positive">No pending carry-forward dues across all weeks!</p>
+          ) : (
+            <div className="space-y-2">
+              {allTimeUnsettled.map((s) => (
+                <div key={`all-${s.from}-${s.to}`} className="flex items-center justify-between rounded-lg border border-line bg-surface2/60 px-3 py-2 text-sm">
+                  <span>
+                    <span className="font-semibold text-ink">{memberName(members, s.from)}</span> →{' '}
+                    <span className="font-semibold text-ink">{memberName(members, s.to)}</span>
+                  </span>
+                  <span className="font-bold text-negative">{currency.format(s.amount)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      {nextToPayMember && (
+        <div className="flex items-center justify-between rounded-xl border border-line bg-surface2/60 px-4 py-2.5 text-sm">
+          <span className="text-inkMuted">
+            Whose turn to pay next?{' '}
+            <span className="font-semibold text-ink">{memberName(members, nextToPayMember.memberId)}</span>
+          </span>
+          <span className="font-semibold text-negative">Owes {currency.format(Math.abs(nextToPayMember.balance))}</span>
+        </div>
+      )}
       <div className="rounded-xl border-2 border-line bg-surface p-4">
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -871,15 +1116,24 @@ function BudgetSettlements({
 
           return (
             <article key={cardKey} className="rounded-xl border-2 border-lineStrong bg-surface p-4">
-              <p className="text-[clamp(1.1rem,5vw,1.5rem)]">
-                {memberName(members, settlement.from)} owes {memberName(members, settlement.to)}
-              </p>
+              <div className="flex items-start justify-between gap-2">
+                <p className="text-[clamp(1.1rem,5vw,1.5rem)]">
+                  {memberName(members, settlement.from)} owes {memberName(members, settlement.to)}
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setInspectTarget({ from: settlement.from, to: settlement.to, amount: settlement.amount })}
+                  className="shrink-0 rounded-lg border border-lineStrong px-2.5 py-1 text-xs font-semibold text-inkMuted transition hover:border-brand hover:text-brandText"
+                >
+                  Inspect Bills
+                </button>
+              </div>
               <p className="my-3 text-[clamp(1.8rem,8vw,2.25rem)] font-semibold text-negative">{currency.format(settlement.amount)}</p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:text-sm">
-                <button className="my-btn" disabled={saving} onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}>SETTLED</button>
+                <button className="my-btn" disabled={saving || isPeriodLocked} onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}>SETTLED</button>
                 <button
                   className={`my-btn ${isEditingPartial ? 'border-brand bg-brandSoft text-brandText' : ''}`}
-                  disabled={saving}
+                  disabled={saving || isPeriodLocked}
                   onClick={() => (isEditingPartial ? closePartial() : openPartial(cardKey, settlement.amount))}
                 >
                   PARTIAL
@@ -975,6 +1229,48 @@ function BudgetSettlements({
           </div>
         </div>
       )}
+      {inspectTarget && (
+        <Modal
+          title="CONTRIBUTING BILLS"
+          onClose={() => setInspectTarget(null)}
+        >
+          <div className="space-y-3">
+            <p className="text-sm text-inkMuted">
+              Bills involving <span className="font-semibold text-ink">{memberName(members, inspectTarget.from)}</span> and{' '}
+              <span className="font-semibold text-ink">{memberName(members, inspectTarget.to)}</span> in this period:
+            </p>
+            <div className="max-h-64 space-y-2 overflow-y-auto">
+              {(() => {
+                const relevant = periodExpenses.filter(
+                  (e) =>
+                    (e.paidBy === inspectTarget.to && e.participants.some((p) => p.memberId === inspectTarget.from && p.share > 0)) ||
+                    (e.paidBy === inspectTarget.from && e.participants.some((p) => p.memberId === inspectTarget.to && p.share > 0))
+                );
+                if (relevant.length === 0) {
+                  return <p className="text-sm text-inkMuted">Combined via Optimized balance simplification across other members.</p>;
+                }
+                return relevant.map((e) => {
+                  const debtorShare = e.participants.find((p) => p.memberId === inspectTarget.from)?.share ?? 0;
+                  return (
+                    <div key={e.id} className="flex items-center justify-between rounded-lg border border-line bg-surface2/50 px-3 py-2 text-sm">
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-ink">{e.title || e.category}</p>
+                        <p className="text-xs text-inkMuted">
+                          {e.date} · Paid by {memberName(members, e.paidBy)}
+                        </p>
+                      </div>
+                      <span className="shrink-0 font-semibold text-ink">
+                        {debtorShare > 0 ? currency.format(debtorShare) : currency.format(e.amount)}
+                      </span>
+                    </div>
+                  );
+                });
+              })()}
+            </div>
+          </div>
+        </Modal>
+      )}
+
       {settleTarget && (() => {
         const recipient = members.find((m) => m.id === settleTarget.to);
         const recipientName = memberName(members, settleTarget.to);
@@ -1075,11 +1371,12 @@ function BudgetSettlements({
   );
 }
 
-function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, isAdmin, isSuperAdmin, currentUserId, saving, onAdd, onCreateGroup, onRemove, onToggleRoomAdmin, onUpdateUpi, onUpdatePassword }: {
+function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awayMemberIds, isAdmin, isSuperAdmin, currentUserId, saving, onAdd, onCreateGroup, onRemove, onToggleRoomAdmin, onToggleAway, onUpdateUpi, onUpdatePassword }: {
   balances: ReturnType<typeof selectBalancesForExpenses>; members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  activeMemberIds: string[]; groupAdminIds: string[]; isAdmin: boolean; isSuperAdmin: boolean; currentUserId: string; saving: boolean;
+  activeMemberIds: string[]; groupAdminIds: string[]; awayMemberIds: string[]; isAdmin: boolean; isSuperAdmin: boolean; currentUserId: string; saving: boolean;
   onAdd: () => void; onCreateGroup: () => void; onRemove: (id: string) => void;
   onToggleRoomAdmin: (memberId: string, isRoomAdmin: boolean) => Promise<void> | void;
+  onToggleAway: (memberId: string, away: boolean) => Promise<void> | void;
   onUpdateUpi: (memberId: string, upiId: string) => Promise<void> | void;
   onUpdatePassword: (memberId: string, password: string) => Promise<void> | void;
 }) {
@@ -1137,6 +1434,7 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, isA
           const receives = balance.balance > 0.009;
           const isMemberSuperAdmin = member?.role === 'admin';
           const isMemberRoomAdmin = groupAdminIds.includes(balance.memberId);
+          const isAway = awayMemberIds.includes(balance.memberId);
           const canRemove = isAdmin && !isMemberSuperAdmin && balance.memberId !== currentUserId;
           return (
             <article key={balance.memberId} className="relative flex items-center gap-5 rounded-xl border-2 border-line bg-surface p-4">
@@ -1149,6 +1447,9 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, isA
                   ) : isMemberRoomAdmin ? (
                     <span className="rounded bg-brandSoft px-2 py-0.5 text-xs font-bold text-brandText">ROOM ADMIN</span>
                   ) : null}
+                  {isAway && (
+                    <span className="rounded bg-amber-500/15 px-2 py-0.5 text-xs font-bold text-amber-400">AWAY</span>
+                  )}
                 </div>
                 <p className="mt-2 text-sm text-inkMuted">
                   Paid: <span className="text-positive">{currency.format(balance.paid)}</span>
@@ -1181,6 +1482,20 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, isA
                       onClick={() => startEditPassword(balance.memberId)}
                     >
                       Change Password
+                    </button>
+                  )}
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      disabled={saving}
+                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                        isAway
+                          ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
+                          : 'border-lineStrong text-inkMuted hover:border-brand hover:text-ink'
+                      }`}
+                      onClick={() => onToggleAway(balance.memberId, !isAway)}
+                    >
+                      {isAway ? 'Mark Back' : 'Mark Away'}
                     </button>
                   )}
                   {isSuperAdmin && !isMemberSuperAdmin && (

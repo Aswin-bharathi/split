@@ -13,7 +13,7 @@ import {
   calculateRelationshipSettlements,
   simplifyDebts
 } from '../lib/settlements';
-import type { ActivityLog, Expense, Group, Member, MemberRole, Notification, ParticipantInput, SettlementRecord, SplitMethod } from '../lib/types';
+import type { ActivityLog, Expense, ExpenseItem, Group, Member, MemberRole, Notification, ParticipantInput, ParticipantShare, SettlementRecord, SplitMethod } from '../lib/types';
 
 type ExpenseDraft = {
   title: string;
@@ -24,6 +24,8 @@ type ExpenseDraft = {
   paidBy: string;
   splitMethod: SplitMethod;
   notes?: string;
+  items?: ExpenseItem[];
+  precomputedParticipants?: ParticipantShare[];
   participants: ParticipantInput[];
 };
 
@@ -53,6 +55,8 @@ type SplitNestState = {
   setActiveGroup: (groupId: string) => void;
   createGroup: (name: string, description?: string, budgetLimit?: number) => Promise<void>;
   toggleGroupAdmin: (memberId: string, isRoomAdmin: boolean) => Promise<void>;
+  toggleGroupLock: (periodKey: string, locked: boolean) => Promise<void>;
+  toggleMemberAway: (memberId: string, away: boolean) => Promise<void>;
   addMember: (name: string, password: string, email?: string, upiId?: string) => Promise<void>;
   updateMemberUpi: (memberId: string, upiId: string) => Promise<void>;
   updateMemberPassword: (memberId: string, password: string) => Promise<void>;
@@ -61,6 +65,7 @@ type SplitNestState = {
   updateExpense: (expenseId: string, draft: ExpenseDraft) => Promise<void>;
   duplicateExpense: (expenseId: string) => Promise<void>;
   deleteExpense: (expenseId: string) => Promise<void>;
+  restoreExpense: (expense: Expense) => Promise<void>;
   markSettlementSettled: (from: string, to: string, amount: number, periodKey: string) => Promise<void>;
   markSettlementPartial: (from: string, to: string, amount: number, periodKey: string) => Promise<void>;
   undoSettlement: (recordId: string) => Promise<void>;
@@ -199,6 +204,22 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
       activityLogs: [log, ...s.activityLogs]
     }));
   },
+  toggleGroupLock: async (periodKey, locked) => {
+    const state = get();
+    const { group, log } = await api.toggleGroupLock(state.activeGroupId, periodKey, locked);
+    set((s) => ({
+      groups: s.groups.map((item) => (item.id === group.id ? group : item)),
+      activityLogs: [log, ...s.activityLogs]
+    }));
+  },
+  toggleMemberAway: async (memberId, away) => {
+    const state = get();
+    const { group, log } = await api.toggleMemberAway(state.activeGroupId, memberId, away);
+    set((s) => ({
+      groups: s.groups.map((item) => (item.id === group.id ? group : item)),
+      activityLogs: [log, ...s.activityLogs]
+    }));
+  },
   clearError: () => set({ error: null }),
 
   addMember: async (name, password, email, upiId) => {
@@ -256,11 +277,21 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
 
   addExpense: async (draft) => {
     const state = get();
-    const participants = makeParticipants(draft.amount, draft.splitMethod, draft.participants);
+    const participants =
+      draft.splitMethod === 'itemized' && draft.precomputedParticipants
+        ? draft.precomputedParticipants
+        : makeParticipants(draft.amount, draft.splitMethod, draft.participants);
     const { expense, log, notification } = await api.addExpense({
-      ...draft,
-      groupId: state.activeGroupId,
+      title: draft.title,
+      description: draft.description,
+      amount: draft.amount,
+      date: draft.date,
       category: draft.category,
+      paidBy: draft.paidBy,
+      splitMethod: draft.splitMethod,
+      notes: draft.notes,
+      items: draft.items,
+      groupId: state.activeGroupId,
       participants
     });
     set((s) => ({
@@ -272,11 +303,21 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
 
   updateExpense: async (expenseId, draft) => {
     const state = get();
-    const participants = makeParticipants(draft.amount, draft.splitMethod, draft.participants);
+    const participants =
+      draft.splitMethod === 'itemized' && draft.precomputedParticipants
+        ? draft.precomputedParticipants
+        : makeParticipants(draft.amount, draft.splitMethod, draft.participants);
     const { expense, log, notification } = await api.updateExpense(expenseId, {
-      ...draft,
-      groupId: state.activeGroupId,
+      title: draft.title,
+      description: draft.description,
+      amount: draft.amount,
+      date: draft.date,
       category: draft.category,
+      paidBy: draft.paidBy,
+      splitMethod: draft.splitMethod,
+      notes: draft.notes,
+      items: draft.items,
+      groupId: state.activeGroupId,
       participants
     });
     set((s) => ({
@@ -294,6 +335,11 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   deleteExpense: async (expenseId) => {
     await api.deleteExpense(expenseId);
     set((s) => ({ expenses: s.expenses.filter((expense) => expense.id !== expenseId) }));
+  },
+
+  restoreExpense: async (expense) => {
+    const { expense: restored } = await api.restoreExpense(expense);
+    set((s) => ({ expenses: [restored, ...s.expenses] }));
   },
 
   markSettlementSettled: async (from, to, amount, periodKey) => {
@@ -404,6 +450,16 @@ export const selectOutstandingBalancesForExpenses = (state: SplitNestState, expe
   if (!group) return [];
   const balances = calculateBalances(expenses, group.members);
   return applySettlementRecordsToBalances(balances, getRelevantSettlementRecords(state, periodKey));
+};
+
+export const selectAllTimeUnsettled = (state: SplitNestState) => {
+  const group = selectActiveGroup(state);
+  if (!group) return [];
+  const allGroupExpenses = state.expenses.filter((e) => e.groupId === group.id);
+  const allBalances = calculateBalances(allGroupExpenses, group.members);
+  const allRecords = getRelevantSettlementRecords(state);
+  const outstanding = applySettlementRecordsToBalances(allBalances, allRecords);
+  return simplifyDebts(outstanding);
 };
 
 const parsePeriodKey = (periodKey: string) => {

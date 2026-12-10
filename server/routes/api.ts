@@ -51,6 +51,21 @@ async function canAdminTargetMember(actorUserId: string, targetMemberId: string)
   return Boolean(managedGroup);
 }
 
+function isDateLocked(lockedPeriods: string[] | undefined, dateStr: string): boolean {
+  if (!lockedPeriods || lockedPeriods.length === 0 || !dateStr) return false;
+  return lockedPeriods.some((key) => {
+    const [, start, end] = key.split(':');
+    return Boolean(start && end && dateStr >= start && dateStr <= end);
+  });
+}
+
+function isPeriodLocked(lockedPeriods: string[] | undefined, periodKey: string): boolean {
+  if (!lockedPeriods || lockedPeriods.length === 0 || !periodKey) return false;
+  if (lockedPeriods.includes(periodKey)) return true;
+  const [, start, end] = periodKey.split(':');
+  return Boolean((start && isDateLocked(lockedPeriods, start)) || (end && isDateLocked(lockedPeriods, end)));
+}
+
 apiRouter.get('/health', (_req, res) => {
   res.json({ ok: true });
 });
@@ -309,6 +324,11 @@ apiRouter.post('/expenses', requireAuth, async (req, res) => {
       res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
+    const group = await Group.findOne({ id: draft.groupId }).lean();
+    if (isDateLocked(group?.lockedPeriods, draft.date)) {
+      res.status(403).json({ error: 'This period is locked by Admin. Unlock it first to add expenses.' });
+      return;
+    }
     const expense = {
       id: randomUUID(),
       groupId: draft.groupId,
@@ -321,6 +341,7 @@ apiRouter.post('/expenses', requireAuth, async (req, res) => {
       createdBy: currentUserId,
       splitMethod: draft.splitMethod,
       notes: draft.notes,
+      items: Array.isArray(draft.items) ? draft.items : undefined,
       participants: draft.participants,
       createdAt: now(),
       updatedAt: now()
@@ -365,6 +386,11 @@ apiRouter.put('/expenses/:expenseId', requireAuth, async (req, res) => {
       res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
+    const group = await Group.findOne({ id: existing.groupId }).lean();
+    if (isDateLocked(group?.lockedPeriods, existing.date) || isDateLocked(group?.lockedPeriods, draft.date)) {
+      res.status(403).json({ error: 'This period is locked by Admin. Unlock it first to edit expenses.' });
+      return;
+    }
     const updated = await Expense.findOneAndUpdate(
       { id: expenseId },
       {
@@ -376,6 +402,7 @@ apiRouter.put('/expenses/:expenseId', requireAuth, async (req, res) => {
         paidBy: draft.paidBy,
         splitMethod: draft.splitMethod,
         notes: draft.notes,
+        items: Array.isArray(draft.items) ? draft.items : undefined,
         participants: draft.participants,
         updatedAt: now()
       },
@@ -418,6 +445,11 @@ apiRouter.post('/expenses/:expenseId/duplicate', requireAuth, async (req, res) =
       res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
+    const group = await Group.findOne({ id: source.groupId }).lean();
+    if (isDateLocked(group?.lockedPeriods, source.date)) {
+      res.status(403).json({ error: 'This period is locked by Admin.' });
+      return;
+    }
     const duplicate = {
       ...source,
       _id: undefined,
@@ -447,11 +479,43 @@ apiRouter.delete('/expenses/:expenseId', requireAuth, async (req, res) => {
       res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
+    const group = await Group.findOne({ id: existing.groupId }).lean();
+    if (isDateLocked(group?.lockedPeriods, existing.date)) {
+      res.status(403).json({ error: 'This period is locked by Admin. Unlock it first to delete expenses.' });
+      return;
+    }
     await Expense.deleteOne({ id: String(req.params.expenseId) });
     res.json({ ok: true });
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to delete expense' });
+  }
+});
+
+apiRouter.post('/expenses/restore', requireAuth, async (req, res) => {
+  try {
+    const expense = req.body;
+    const currentUserId = getSessionUserId(req)!;
+    if (!expense?.groupId || !(await canAccessGroup(currentUserId, expense.groupId))) {
+      res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
+    const group = await Group.findOne({ id: expense.groupId }).lean();
+    if (isDateLocked(group?.lockedPeriods, expense.date)) {
+      res.status(403).json({ error: 'This period is locked by Admin.' });
+      return;
+    }
+    const restored = {
+      ...expense,
+      _id: undefined,
+      id: expense.id || randomUUID(),
+      updatedAt: now()
+    };
+    await Expense.create(restored);
+    res.status(201).json({ expense: restored });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to restore expense' });
   }
 });
 
@@ -469,6 +533,11 @@ apiRouter.post('/settlements/settle', requireAuth, async (req, res) => {
     const currentUserId = getSessionUserId(req)!;
     if (!groupId || !(await canAccessGroup(currentUserId, groupId))) {
       res.status(403).json({ error: 'Access denied for this group.' });
+      return;
+    }
+    const group = await Group.findOne({ id: groupId }).lean();
+    if (isPeriodLocked(group?.lockedPeriods, periodKey)) {
+      res.status(403).json({ error: 'This period is locked by Admin.' });
       return;
     }
     const record = {
@@ -524,6 +593,11 @@ apiRouter.post('/settlements/partial', requireAuth, async (req, res) => {
       res.status(403).json({ error: 'Access denied for this group.' });
       return;
     }
+    const group = await Group.findOne({ id: groupId }).lean();
+    if (isPeriodLocked(group?.lockedPeriods, periodKey)) {
+      res.status(403).json({ error: 'This period is locked by Admin.' });
+      return;
+    }
     const record = {
       id: randomUUID(),
       groupId,
@@ -575,6 +649,11 @@ apiRouter.delete('/settlements/:recordId', requireAuth, async (req, res) => {
     }
     if (!(await canAdminGroup(currentUserId, existing.groupId))) {
       res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
+    const group = await Group.findOne({ id: existing.groupId }).lean();
+    if (isPeriodLocked(group?.lockedPeriods, existing.periodKey ?? '')) {
+      res.status(403).json({ error: 'This period is locked by Admin. Unlock it first to undo settlements.' });
       return;
     }
     await SettlementRecord.deleteOne({ id: recordId });
@@ -739,6 +818,73 @@ apiRouter.patch('/groups/:groupId/admins', requireAdmin, async (req, res) => {
   } catch (error) {
     console.error(error);
     res.status(500).json({ error: 'Failed to update room admin' });
+  }
+});
+
+apiRouter.patch('/groups/:groupId/lock', requireAuth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId);
+    const currentUserId = getSessionUserId(req)!;
+    if (!(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
+    const { periodKey, locked } = req.body as { periodKey?: string; locked?: boolean };
+    if (!periodKey) {
+      res.status(400).json({ error: 'Period key is required.' });
+      return;
+    }
+    const update = locked
+      ? { $addToSet: { lockedPeriods: periodKey } }
+      : { $pull: { lockedPeriods: periodKey } };
+    const group = await Group.findOneAndUpdate({ id: groupId }, update, { new: true }).lean();
+    const log = {
+      id: randomUUID(),
+      groupId,
+      userId: currentUserId,
+      action: `${locked ? 'locked' : 'unlocked'} period ${periodKey}`,
+      entity: 'group',
+      timestamp: now()
+    };
+    await ActivityLog.create(log);
+    res.json({ group, log });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update period lock' });
+  }
+});
+
+apiRouter.patch('/groups/:groupId/away', requireAuth, async (req, res) => {
+  try {
+    const groupId = String(req.params.groupId);
+    const currentUserId = getSessionUserId(req)!;
+    if (!(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Admin access for this group is required.' });
+      return;
+    }
+    const { memberId, away } = req.body as { memberId?: string; away?: boolean };
+    if (!memberId) {
+      res.status(400).json({ error: 'Member ID is required.' });
+      return;
+    }
+    const update = away
+      ? { $addToSet: { awayMemberIds: memberId } }
+      : { $pull: { awayMemberIds: memberId } };
+    const group = await Group.findOneAndUpdate({ id: groupId }, update, { new: true }).lean();
+    const member = await Member.findOne({ id: memberId }).lean();
+    const log = {
+      id: randomUUID(),
+      groupId,
+      userId: currentUserId,
+      action: `marked ${member?.name ?? memberId} as ${away ? 'away' : 'active'}`,
+      entity: 'member',
+      timestamp: now()
+    };
+    await ActivityLog.create(log);
+    res.json({ group, log });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to update away status' });
   }
 });
 

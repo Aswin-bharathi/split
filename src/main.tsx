@@ -5,7 +5,12 @@ import { registerSW } from 'virtual:pwa-register';
 import App from './App';
 import './styles.css';
 
-registerSW({ immediate: true });
+const updateSW = registerSW({
+  immediate: true,
+  onNeedRefresh() {
+    window.dispatchEvent(new CustomEvent('splitnest:pwa-update', { detail: () => updateSW(true) }));
+  }
+});
 
 const queryClient = new QueryClient();
 

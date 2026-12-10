@@ -1,4 +1,4 @@
-export type SplitMethod = 'equal' | 'quantity' | 'percentage' | 'exact' | 'weighted';
+export type SplitMethod = 'equal' | 'quantity' | 'percentage' | 'exact' | 'weighted' | 'itemized';
 
 export type Category =
   | 'Food'
@@ -26,6 +26,8 @@ export type Group = {
   description: string;
   members: string[];
   adminIds?: string[];
+  lockedPeriods?: string[];
+  awayMemberIds?: string[];
   budgetLimit?: number;
 };
 
@@ -35,6 +37,12 @@ export type ParticipantInput = {
   percentage?: number;
   exactAmount?: number;
   weight?: number;
+};
+
+export type ExpenseItem = {
+  title: string;
+  amount: number;
+  participants: ParticipantShare[];
 };
 
 export type Expense = {
@@ -50,6 +58,7 @@ export type Expense = {
   splitMethod: SplitMethod;
   notes?: string;
   receiptUrl?: string;
+  items?: ExpenseItem[];
   participants: ParticipantShare[];
   createdAt: string;
   updatedAt: string;

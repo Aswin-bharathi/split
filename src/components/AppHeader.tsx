@@ -1,4 +1,4 @@
-import { ChevronLeft, ChevronRight, Menu, Moon, Search, Sun, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
 import { currency } from '../lib/utils';
 import type { PeriodMode } from '../lib/period';
 import type { ThemeMode } from '../lib/theme';
@@ -18,7 +18,7 @@ export function AppHeader({
   periodFilterOpen, activeGroupId, groups, onGroupChange,
   onPrevPeriod, onNextPeriod, onToggleSearch, onSearchChange, onClearCategoryFilter,
   onPeriodModeChange, onTogglePeriodFilter, onClosePeriodFilter,
-  onMenu, theme, onToggleTheme, showGroupSelect = true, apiConnected = false
+  onMenu, theme, onToggleTheme, onRefresh, refreshing = false, showGroupSelect = true, apiConnected = false
 }: {
   groupName: string; totalExpense: number; periodMode: PeriodMode; periodLabel: string;
   searchOpen: boolean; searchTerm: string; categoryFilter: string | null; periodFilterOpen: boolean;
@@ -26,7 +26,7 @@ export function AppHeader({
   onPrevPeriod: () => void; onNextPeriod: () => void; onToggleSearch: () => void;
   onSearchChange: (v: string) => void; onClearCategoryFilter: () => void;
   onPeriodModeChange: (mode: PeriodMode) => void; onTogglePeriodFilter: () => void; onClosePeriodFilter: () => void;
-  onMenu: () => void; theme: ThemeMode; onToggleTheme: () => void; showGroupSelect?: boolean; apiConnected?: boolean;
+  onMenu: () => void; theme: ThemeMode; onToggleTheme: () => void; onRefresh?: () => void; refreshing?: boolean; showGroupSelect?: boolean; apiConnected?: boolean;
 }) {
   const modeLabel = periodMode.charAt(0).toUpperCase() + periodMode.slice(1);
 
@@ -57,6 +57,18 @@ export function AppHeader({
           <span className="hidden text-2xl font-bold tracking-tight text-ink lg:inline">{groupName}</span>
         </div>
         <div className="flex items-center gap-2">
+          {onRefresh && (
+            <button
+              type="button"
+              onClick={onRefresh}
+              disabled={refreshing}
+              aria-label="Sync latest expenses"
+              title="Sync latest expenses"
+              className="rounded-xl border border-line bg-surface2 p-2 text-inkMuted transition hover:border-brand hover:text-brandText disabled:opacity-50"
+            >
+              <RefreshCw size={18} className={refreshing ? 'animate-spin text-brandText' : ''} />
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleTheme}

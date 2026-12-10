@@ -55,6 +55,7 @@ export type ExpenseDraft = {
   paidBy: string;
   splitMethod: import('./types').SplitMethod;
   notes?: string;
+  items?: import('./types').ExpenseItem[];
   participants: import('./types').ParticipantShare[];
 };
 
@@ -107,6 +108,11 @@ export const api = {
   duplicateExpense: (expenseId: string) =>
     request<{ expense: import('./types').Expense }>(`/expenses/${expenseId}/duplicate`, { method: 'POST' }),
   deleteExpense: (expenseId: string) => request<{ ok: boolean }>(`/expenses/${expenseId}`, { method: 'DELETE' }),
+  restoreExpense: (expense: import('./types').Expense) =>
+    request<{ expense: import('./types').Expense }>('/expenses/restore', {
+      method: 'POST',
+      body: JSON.stringify(expense)
+    }),
   settle: (body: { groupId: string; from: string; to: string; amount: number; periodKey: string }) =>
     request<{
       settledKey: string;
@@ -153,6 +159,16 @@ export const api = {
     request<{ group: import('./types').Group; log: import('./types').ActivityLog }>(`/groups/${groupId}/admins`, {
       method: 'PATCH',
       body: JSON.stringify({ memberId, isRoomAdmin })
+    }),
+  toggleGroupLock: (groupId: string, periodKey: string, locked: boolean) =>
+    request<{ group: import('./types').Group; log: import('./types').ActivityLog }>(`/groups/${groupId}/lock`, {
+      method: 'PATCH',
+      body: JSON.stringify({ periodKey, locked })
+    }),
+  toggleMemberAway: (groupId: string, memberId: string, away: boolean) =>
+    request<{ group: import('./types').Group; log: import('./types').ActivityLog }>(`/groups/${groupId}/away`, {
+      method: 'PATCH',
+      body: JSON.stringify({ memberId, away })
     }),
   updateBudget: (groupId: string, budgetLimit: number) =>
     request<{ group: import('./types').Group & { budgetLimit: number } }>(`/groups/${groupId}/budget`, {

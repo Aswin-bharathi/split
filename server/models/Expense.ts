@@ -14,6 +14,15 @@ const participantSchema = new Schema(
   { _id: false }
 );
 
+const expenseItemSchema = new Schema(
+  {
+    title: { type: String, required: true },
+    amount: { type: Number, required: true },
+    participants: { type: [participantSchema], default: [] }
+  },
+  { _id: false }
+);
+
 const expenseSchema = new Schema(
   {
     id: { type: String, required: true, unique: true },
@@ -27,11 +36,12 @@ const expenseSchema = new Schema(
     createdBy: { type: String, required: true },
     splitMethod: {
       type: String,
-      enum: ['equal', 'quantity', 'percentage', 'exact', 'weighted'],
+      enum: ['equal', 'quantity', 'percentage', 'exact', 'weighted', 'itemized'],
       required: true
     },
     notes: { type: String },
     receiptUrl: { type: String },
+    items: { type: [expenseItemSchema], default: undefined },
     participants: { type: [participantSchema], default: [] },
     createdAt: { type: String, required: true },
     updatedAt: { type: String, required: true }

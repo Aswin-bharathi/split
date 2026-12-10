@@ -1,4 +1,5 @@
-import { Copy, Pencil, Trash2, Utensils } from 'lucide-react';
+import { ChevronDown, ChevronUp, Copy, Pencil, Trash2, Utensils } from 'lucide-react';
+import { useState } from 'react';
 import type { Expense, Member } from '../lib/types';
 import { currency, memberName } from '../lib/utils';
 
@@ -6,7 +7,7 @@ type ExpenseTimelineProps = {
   expenses: Expense[];
   members: Member[];
   canManage: boolean;
-  onDelete: (id: string) => void;
+  onDelete: (expense: Expense) => void;
   onDuplicate: (id: string) => void;
   onEdit: (expense: Expense) => void;
 };
@@ -19,11 +20,16 @@ const dayLabel = (date: string) =>
   });
 
 export function ExpenseTimeline({ expenses, members, canManage, onDelete, onDuplicate, onEdit }: ExpenseTimelineProps) {
+  const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const grouped = expenses.reduce<Record<string, Expense[]>>((acc, expense) => {
     const label = dayLabel(expense.date);
     acc[label] = [...(acc[label] ?? []), expense];
     return acc;
   }, {});
+
+  const toggleExpand = (id: string) => {
+    setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
 
   return (
     <section className="space-y-4">
@@ -47,9 +53,22 @@ export function ExpenseTimeline({ expenses, members, canManage, onDelete, onDupl
 
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">
-                      <h3 className="truncate text-[0.95rem] font-semibold leading-snug text-ink sm:text-base">
-                        {expense.category}
-                      </h3>
+                      <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <h3 className="truncate text-[0.95rem] font-semibold leading-snug text-ink sm:text-base">
+                          {expense.category}
+                        </h3>
+                        {expense.items && expense.items.length > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => toggleExpand(expense.id)}
+                            aria-expanded={Boolean(expandedIds[expense.id])}
+                            className="inline-flex items-center gap-1 rounded border border-lineStrong bg-surface2/70 px-1.5 py-0.5 text-[11px] font-medium text-inkMuted transition hover:border-brand hover:text-brandText"
+                          >
+                            {expense.items.length} items
+                            {expandedIds[expense.id] ? <ChevronUp size={12} /> : <ChevronDown size={12} />}
+                          </button>
+                        )}
+                      </div>
                       <p className="shrink-0 text-sm font-semibold tabular-nums text-negative sm:text-[0.95rem]">
                         -{currency.format(expense.amount)}
                       </p>
@@ -77,12 +96,37 @@ export function ExpenseTimeline({ expenses, members, canManage, onDelete, onDupl
                           <button className="expense-action-btn" title="Duplicate" onClick={() => onDuplicate(expense.id)}>
                             <Copy size={13} />
                           </button>
-                          <button className="expense-action-btn text-negative hover:border-negative/50" title="Delete" onClick={() => onDelete(expense.id)}>
+                          <button className="expense-action-btn text-negative hover:border-negative/50" title="Delete" onClick={() => onDelete(expense)}>
                             <Trash2 size={13} />
                           </button>
                         </div>
                       )}
                     </div>
+
+                    {expense.items && expense.items.length > 0 && expandedIds[expense.id] && (
+                      <div className="mt-2.5 space-y-1.5 rounded-xl border border-line bg-surface2/50 p-2.5">
+                        {expense.items.map((item, idx) => {
+                          const sharedBy = item.participants
+                            .filter((p) => p.share > 0)
+                            .map((p) => {
+                              const name = memberName(members, p.memberId);
+                              return p.input?.quantity ? `${name} (${p.input.quantity})` : name;
+                            })
+                            .join(', ');
+                          return (
+                            <div key={`${expense.id}-item-${idx}`} className="flex items-start justify-between gap-2 text-xs">
+                              <div className="min-w-0">
+                                <p className="truncate font-medium text-ink">{item.title}</p>
+                                {sharedBy && <p className="truncate text-[11px] text-inkMuted">{sharedBy}</p>}
+                              </div>
+                              <span className="shrink-0 font-semibold tabular-nums text-ink">
+                                {currency.format(item.amount)}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
                 </article>
               );
