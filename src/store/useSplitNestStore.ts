@@ -99,16 +99,13 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   incomeCategories: [],
 
   checkAuth: async () => {
-    try {
-      await api.health();
-      set({ apiConnected: true });
-      const { member } = await api.me();
-      set({ authenticated: true, authChecked: true, currentUser: member, currentUserId: member.id, loading: false });
-      return true;
-    } catch {
+    const token = typeof window !== 'undefined' ? window.localStorage.getItem('splitnest_token') : null;
+    if (!token) {
       set({ authenticated: false, authChecked: true, currentUser: null, currentUserId: '', loading: false });
       return false;
     }
+    await get().hydrate();
+    return get().authenticated;
   },
 
   login: async (username, password) => {
@@ -138,12 +135,24 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   hydrate: async () => {
     set({ loading: true, error: null });
     try {
-      await api.health();
       const data = await api.bootstrap();
+      const currentMember = data.members.find((m) => m.id === data.currentUserId);
+      const currentUser: AuthMember | null = currentMember
+        ? {
+            id: currentMember.id,
+            name: currentMember.name,
+            email: currentMember.email,
+            avatar: currentMember.avatar,
+            joinedAt: currentMember.joinedAt,
+            role: currentMember.role
+          }
+        : get().currentUser;
       set({
         loading: false,
         apiConnected: true,
         authenticated: true,
+        authChecked: true,
+        currentUser,
         currentUserId: data.currentUserId,
         activeGroupId: data.activeGroupId,
         members: data.members,
@@ -159,12 +168,14 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Failed to load data';
-      if (message.includes('Not authenticated') || message.includes('401')) {
-        set({ loading: false, authenticated: false, authChecked: true, currentUser: null });
+      if (message.includes('Not authenticated') || message.includes('Invalid or expired') || message.includes('401')) {
+        if (typeof window !== 'undefined') window.localStorage.removeItem('splitnest_token');
+        set({ loading: false, authenticated: false, authChecked: true, currentUser: null, currentUserId: '' });
         return;
       }
       set({
         loading: false,
+        authChecked: true,
         apiConnected: false,
         error: 'Cannot connect to MongoDB API. Start the server with: npm run dev:server'
       });

@@ -106,11 +106,7 @@ export default function App() {
   const [actionError, setActionError] = useState<string | null>(null);
 
   useEffect(() => {
-    (async () => {
-      const ok = await state.checkAuth();
-      if (ok) await state.hydrate();
-      else useSplitNestStore.setState({ loading: false });
-    })();
+    void state.checkAuth();
   }, []);
 
   const { start: periodStart, end: periodEnd } = useMemo(

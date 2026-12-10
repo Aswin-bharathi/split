@@ -62,8 +62,8 @@ apiRouter.get('/bootstrap', requireAuth, async (req, res) => {
       Member.find().lean(),
       Group.find().lean(),
       Expense.find().sort({ date: -1 }).lean(),
-      ActivityLog.find().sort({ timestamp: -1 }).lean(),
-      Notification.find().sort({ createdAt: -1 }).lean(),
+      ActivityLog.find().sort({ timestamp: -1 }).limit(100).lean(),
+      Notification.find().sort({ createdAt: -1 }).limit(100).lean(),
       Category.find().lean(),
       SettlementRecord.find().lean()
     ]);
