@@ -5,15 +5,15 @@
 :root {
   color-scheme: light;
   font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --bg-canvas: 244 246 248;
+  --bg-canvas: 237 247 242;
   --bg-surface: 255 255 255;
-  --bg-surface-2: 241 245 249;
+  --bg-surface-2: 223 240 232;
   --bg-header: 255 255 255;
-  --border-subtle: 226 232 240;
-  --border-strong: 203 213 225;
+  --border-subtle: 196 223 210;
+  --border-strong: 162 204 184;
   --text-primary: 15 23 42;
-  --text-secondary: 71 85 105;
-  --text-muted: 100 116 139;
+  --text-secondary: 45 62 58;
+  --text-muted: 74 96 89;
   --accent: 16 185 129;
   --accent-soft: rgba(16, 185, 129, 0.12);
   --accent-text: 4 120 87;
@@ -44,6 +44,14 @@ html[data-accent='blue'] {
   --accent-soft: rgba(59, 130, 246, 0.12);
   --accent-text: 29 78 216;
 }
+html:not(.dark)[data-accent='blue'] {
+  --bg-canvas: 236 243 252;
+  --bg-surface-2: 222 234 249;
+  --border-subtle: 194 214 240;
+  --border-strong: 158 190 230;
+  --text-secondary: 44 58 82;
+  --text-muted: 74 92 122;
+}
 html.dark[data-accent='blue'] {
   --accent: 59 130 246;
   --accent-soft: rgba(59, 130, 246, 0.16);
@@ -55,6 +63,14 @@ html[data-accent='indigo'] {
   --accent-soft: rgba(99, 102, 241, 0.12);
   --accent-text: 67 56 202;
 }
+html:not(.dark)[data-accent='indigo'] {
+  --bg-canvas: 239 240 253;
+  --bg-surface-2: 226 228 249;
+  --border-subtle: 200 204 240;
+  --border-strong: 168 174 230;
+  --text-secondary: 49 48 82;
+  --text-muted: 80 78 120;
+}
 html.dark[data-accent='indigo'] {
   --accent: 99 102 241;
   --accent-soft: rgba(99, 102, 241, 0.16);
@@ -65,6 +81,14 @@ html[data-accent='amber'] {
   --accent: 245 158 11;
   --accent-soft: rgba(245, 158, 11, 0.14);
   --accent-text: 180 83 9;
+}
+html:not(.dark)[data-accent='amber'] {
+  --bg-canvas: 253 247 236;
+  --bg-surface-2: 247 235 214;
+  --border-subtle: 234 214 180;
+  --border-strong: 218 188 140;
+  --text-secondary: 74 58 38;
+  --text-muted: 112 90 62;
 }
 html.dark[data-accent='amber'] {
   --accent: 245 158 11;

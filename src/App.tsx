@@ -28,7 +28,7 @@ import {
   X
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ACCENT_OPTIONS, useTheme } from './lib/theme';
+import { ACCENT_OPTIONS, type AccentColor, type ThemeMode, useTheme } from './lib/theme';
 import { AppHeader } from './components/AppHeader';
 import { ExpenseForm } from './components/ExpenseForm';
 import { ExpenseTimeline } from './components/ExpenseTimeline';
@@ -358,7 +358,7 @@ export default function App() {
               title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
               className="rounded-xl border border-lineStrong bg-surface2 p-2 text-inkMuted transition hover:border-brand hover:text-ink"
             >
-              {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-emerald-600" />}
+              {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-brandText" />}
             </button>
           </div>
           <p className="mt-2 text-xs font-medium text-inkMuted">Shared expense manager</p>
@@ -678,6 +678,10 @@ export default function App() {
                   notifications={state.notifications}
                   activityLogs={groupActivityLogs}
                   members={state.members}
+                  theme={theme}
+                  onToggleTheme={toggleTheme}
+                  accent={accent}
+                  onSetAccent={setAccent}
                   onClose={() => setDrawerOpen(false)}
                 />
               )}
@@ -1810,18 +1814,52 @@ function CategoriesScreen({
   );
 }
 
-function SideDrawer({ notifications, activityLogs, members, onClose }: {
+function SideDrawer({ notifications, activityLogs, members, theme, onToggleTheme, accent, onSetAccent, onClose }: {
   notifications: ReturnType<typeof useSplitNestStore.getState>['notifications'];
   activityLogs: ReturnType<typeof useSplitNestStore.getState>['activityLogs'];
-  members: ReturnType<typeof useSplitNestStore.getState>['members']; onClose: () => void;
+  members: ReturnType<typeof useSplitNestStore.getState>['members'];
+  theme: ThemeMode;
+  onToggleTheme: () => void;
+  accent: AccentColor;
+  onSetAccent: (accent: AccentColor) => void;
+  onClose: () => void;
 }) {
   return (
     <div className="fixed inset-0 z-30 bg-black/45 lg:bg-black/30" onClick={onClose}>
-      <aside className="h-full w-[min(88vw,360px)] bg-surface p-5 text-ink shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-6 flex items-center justify-between">
+      <aside className="flex h-full w-[min(88vw,360px)] flex-col overflow-y-auto bg-surface p-5 text-ink shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
+        <div className="mb-5 flex items-center justify-between">
           <h2 className="text-3xl font-bold">SplitNest</h2>
           <button onClick={onClose} aria-label="Close menu"><X size={28} /></button>
         </div>
+        <section className="mb-6 rounded-xl border border-line bg-surface2/70 p-3.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold uppercase tracking-wide text-inkMuted">Theme</span>
+            <button
+              type="button"
+              onClick={onToggleTheme}
+              className="flex items-center gap-1.5 rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brandText"
+            >
+              {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-brandText" />}
+              {theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
+            </button>
+          </div>
+          <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
+            <span className="text-xs font-semibold uppercase tracking-wide text-inkMuted">Accent Color</span>
+            <div className="flex items-center gap-2">
+              {ACCENT_OPTIONS.map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  title={opt.label}
+                  aria-label={`Accent ${opt.label}`}
+                  onClick={() => onSetAccent(opt.id)}
+                  className={`size-6 rounded-full border-2 transition ${accent === opt.id ? 'scale-110 border-ink' : 'border-transparent opacity-80 hover:opacity-100'}`}
+                  style={{ backgroundColor: opt.swatch }}
+                />
+              ))}
+            </div>
+          </div>
+        </section>
         <section className="mb-7">
           <h3 className="mb-3 border-b border-line pb-2 text-xl font-semibold">Notifications</h3>
           <div className="max-h-48 space-y-3 overflow-y-auto">

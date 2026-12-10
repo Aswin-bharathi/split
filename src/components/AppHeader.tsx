@@ -76,7 +76,7 @@ export function AppHeader({
             title={theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             className="flex items-center gap-1.5 rounded-xl border border-lineStrong bg-surface2 px-2.5 py-2 text-xs font-semibold text-ink transition hover:border-brand hover:text-brandText"
           >
-            {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-emerald-600" />}
+            {theme === 'dark' ? <Sun size={16} className="text-amber-400" /> : <Moon size={16} className="text-brandText" />}
             <span className="hidden sm:inline">{theme === 'dark' ? 'Light' : 'Dark'}</span>
           </button>
           <button
