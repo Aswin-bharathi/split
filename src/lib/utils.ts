@@ -10,6 +10,18 @@ export const currency = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 0
 });
 
+const exactCurrency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2
+});
+
+export const formatShareCurrency = (amount: number) =>
+  Math.abs(amount - Math.round(amount)) < 0.005
+    ? currency.format(Math.round(amount))
+    : exactCurrency.format(amount);
+
 export const compactCurrency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
   currency: 'INR',

@@ -546,6 +546,7 @@ export default function App() {
                       expenses={visibleExpenses}
                       members={state.members}
                       canManage={Boolean(state.currentUser) && !isPeriodLocked}
+                      shareForMemberId={ownerFilter === 'my_share' ? state.currentUser?.id : undefined}
                       onDelete={handleDeleteWithUndo}
                       onDuplicate={(id) => runAction(() => state.duplicateExpense(id))}
                       onEdit={openEntry}
@@ -867,14 +868,15 @@ function AccountAnalysis({
 }
 
 const buildUpiUrl = (scheme: string, upiId: string, payeeName: string, amount: number, note: string) => {
-  const params = new URLSearchParams({
-    pa: upiId.trim(),
-    pn: payeeName,
-    am: amount.toFixed(2),
-    cu: 'INR',
-    tn: note
-  });
-  return `${scheme}?${params.toString()}`;
+  const roundedAmount = Math.max(1, Math.round(amount));
+  const query = [
+    `pa=${encodeURIComponent(upiId.trim())}`,
+    `pn=${encodeURIComponent(payeeName)}`,
+    `am=${roundedAmount}`,
+    'cu=INR',
+    `tn=${encodeURIComponent(note)}`
+  ].join('&');
+  return `${scheme}?${query}`;
 };
 
 const paymentApps = [
@@ -908,6 +910,7 @@ function BudgetSettlements({
   const [partialInput, setPartialInput] = useState('');
   const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number; isPartial: boolean } | null>(null);
   const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
+  const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [showAllTimeUnsettled, setShowAllTimeUnsettled] = useState(false);
   const [inspectTarget, setInspectTarget] = useState<{ from: string; to: string; amount: number } | null>(null);
@@ -959,11 +962,13 @@ function BudgetSettlements({
   const openSettleModal = (from: string, to: string, amount: number, isPartial = false) => {
     setSettleTarget({ from, to, amount, isPartial });
     setRedirectedApp(null);
+    setCopiedUpi(false);
   };
 
   const closeSettleModal = () => {
     setSettleTarget(null);
     setRedirectedApp(null);
+    setCopiedUpi(false);
   };
 
   const openPartial = (key: string, amount: number) => {
@@ -1183,6 +1188,9 @@ function BudgetSettlements({
                       </button>
                     </div>
                   </div>
+                  <p className="text-[11px] leading-relaxed text-inkMuted">
+                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
+                  </p>
                 </div>
               )}
             </article>
@@ -1297,9 +1305,21 @@ function BudgetSettlements({
                   {recipientName}&apos;s UPI ID
                 </p>
                 {savedUpi ? (
-                  <p className="rounded-xl border border-lineStrong bg-surface2/50 px-3.5 py-2.5 text-sm font-semibold text-ink">
-                    {savedUpi}
-                  </p>
+                  <div className="flex items-center justify-between gap-2 rounded-xl border border-lineStrong bg-surface2/50 px-3.5 py-2.5">
+                    <p className="min-w-0 truncate text-sm font-semibold text-ink">{savedUpi}</p>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        await navigator.clipboard?.writeText(savedUpi);
+                        setCopiedUpi(true);
+                        setRedirectedApp((prev) => prev ?? 'manual');
+                      }}
+                      className="flex shrink-0 items-center gap-1 rounded-lg border border-lineStrong bg-surface px-2.5 py-1 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
+                    >
+                      {copiedUpi ? <Check size={13} /> : <Copy size={13} />}
+                      {copiedUpi ? 'Copied' : 'Copy UPI'}
+                    </button>
+                  </div>
                 ) : (
                   <p className="rounded-xl border border-negative/40 bg-negative/10 px-3.5 py-2.5 text-xs text-negative">
                     No UPI ID saved for {recipientName}. Admin must add their UPI ID in the Accounts tab before settling.
@@ -1332,6 +1352,9 @@ function BudgetSettlements({
                       </a>
                     ))}
                   </div>
+                  <p className="text-[11px] leading-relaxed text-inkMuted">
+                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
+                  </p>
                 </div>
               )}
 
@@ -1544,6 +1567,9 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
                       </div>
                     </>
                   )}
+                  <p className="text-[11px] leading-relaxed text-inkMuted">
+                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
+                  </p>
                 </div>
               )}
             </article>
