@@ -601,6 +601,7 @@ export default function App() {
                     settlementMode={settlementMode}
                     budgetLimit={budgetLimit}
                     saving={saving}
+                    currentUserId={state.currentUser?.id ?? ''}
                     isAdmin={userIsAdmin}
                     isPeriodLocked={isPeriodLocked}
                     settlementRecords={state.settlementRecords.filter((record) => record.groupId === (group?.id ?? '') && record.periodKey === periodKey)}
@@ -887,7 +888,7 @@ const paymentApps = [
 ] as const;
 
 function BudgetSettlements({
-  groupName, settlements, allTimeUnsettled, periodExpenses, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, isAdmin, isPeriodLocked,
+  groupName, settlements, allTimeUnsettled, periodExpenses, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, currentUserId, isAdmin, isPeriodLocked,
   settlementRecords, onSettlementModeChange, onToggleLock, onSettle, onPartial, onUndo, settlementHistory
 }: {
   groupName: string;
@@ -896,7 +897,7 @@ function BudgetSettlements({
   periodExpenses: Expense[];
   balances: ReturnType<typeof selectBalancesForExpenses>;
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
-  totalExpense: number; periodMode: PeriodMode; periodLabel: string; periodKey: string; budgetLimit: number; saving: boolean; isAdmin: boolean; isPeriodLocked: boolean;
+  totalExpense: number; periodMode: PeriodMode; periodLabel: string; periodKey: string; budgetLimit: number; saving: boolean; currentUserId: string; isAdmin: boolean; isPeriodLocked: boolean;
   settlementMode: SettlementMode; onSettlementModeChange: (mode: SettlementMode) => void;
   settlementRecords: ReturnType<typeof useSplitNestStore.getState>['settlementRecords'];
   onToggleLock: () => Promise<void> | void;
@@ -1116,7 +1117,8 @@ function BudgetSettlements({
         {settlements.length === 0 && <p className="text-2xl">Everyone is settled.</p>}
         {settlements.map((settlement) => {
           const cardKey = `${settlement.from}-${settlement.to}`;
-          const isEditingPartial = partialKey === cardKey;
+          const canSettle = isAdmin || currentUserId === settlement.from;
+          const isEditingPartial = canSettle && partialKey === cardKey;
           const parsedAmount = Math.round(Number(partialInput) * 100) / 100;
           const isValidPartial = Number.isFinite(parsedAmount) && parsedAmount > 0 && parsedAmount <= settlement.amount;
           const remainingBalance = isValidPartial
@@ -1139,15 +1141,24 @@ function BudgetSettlements({
               </div>
               <p className="my-3 text-[clamp(1.8rem,8vw,2.25rem)] font-semibold text-negative">{currency.format(settlement.amount)}</p>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 sm:text-sm">
-                <button className="my-btn" disabled={saving || isPeriodLocked} onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}>SETTLED</button>
+                <button
+                  className="my-btn"
+                  disabled={saving || isPeriodLocked || !canSettle}
+                  title={!canSettle ? `Only ${memberName(members, settlement.from)} or Admin can settle` : undefined}
+                  onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}
+                >
+                  SETTLED
+                </button>
                 <button
                   className={`my-btn ${isEditingPartial ? 'border-brand bg-brandSoft text-brandText' : ''}`}
-                  disabled={saving || isPeriodLocked}
+                  disabled={saving || isPeriodLocked || !canSettle}
+                  title={!canSettle ? `Only ${memberName(members, settlement.from)} or Admin can settle` : undefined}
                   onClick={() => (isEditingPartial ? closePartial() : openPartial(cardKey, settlement.amount))}
                 >
                   PARTIAL
                 </button>
               </div>
+  
               {isEditingPartial && (
                 <div className="mt-3 space-y-3 rounded-xl border border-line bg-surface2/60 p-3.5">
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-center">

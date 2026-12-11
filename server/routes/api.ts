@@ -540,6 +540,10 @@ apiRouter.post('/settlements/settle', requireAuth, async (req, res) => {
       res.status(403).json({ error: 'This period is locked by Admin.' });
       return;
     }
+    if (currentUserId !== from && !(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Only the payer or Admin can record this settlement.' });
+      return;
+    }
     const record = {
       id: randomUUID(),
       groupId,
@@ -596,6 +600,10 @@ apiRouter.post('/settlements/partial', requireAuth, async (req, res) => {
     const group = await Group.findOne({ id: groupId }).lean();
     if (isPeriodLocked(group?.lockedPeriods, periodKey)) {
       res.status(403).json({ error: 'This period is locked by Admin.' });
+      return;
+    }
+    if (currentUserId !== from && !(await canAdminGroup(currentUserId, groupId))) {
+      res.status(403).json({ error: 'Only the payer or Admin can record this settlement.' });
       return;
     }
     const record = {
