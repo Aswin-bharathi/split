@@ -1549,7 +1549,7 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
                 </div>
               </div>
               {canRemove && (
-                <div className="relative">
+                <div className="relative shrink-0 self-start">
                   <button
                     onClick={() => setMenuOpenId((current) => (current === balance.memberId ? null : balance.memberId))}
                     title="Member options"
@@ -1578,9 +1578,6 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
                       </div>
                     </>
                   )}
-                  <p className="text-[11px] leading-relaxed text-inkMuted">
-                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
-                  </p>
                 </div>
               )}
             </article>
