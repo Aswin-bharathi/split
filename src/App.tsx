@@ -868,25 +868,6 @@ function AccountAnalysis({
   );
 }
 
-const buildUpiUrl = (scheme: string, upiId: string, payeeName: string, amount: number, note: string) => {
-  const roundedAmount = Math.max(1, Math.round(amount));
-  const query = [
-    `pa=${encodeURIComponent(upiId.trim())}`,
-    `pn=${encodeURIComponent(payeeName)}`,
-    `am=${roundedAmount}`,
-    'cu=INR',
-    `tn=${encodeURIComponent(note)}`
-  ].join('&');
-  return `${scheme}?${query}`;
-};
-
-const paymentApps = [
-  { id: 'gpay', label: 'Google Pay', scheme: 'tez://upi/pay' },
-  { id: 'phonepe', label: 'PhonePe', scheme: 'phonepe://pay' },
-  { id: 'paytm', label: 'Paytm', scheme: 'paytmmp://pay' },
-  { id: 'upi', label: 'Other UPI App', scheme: 'upi://pay' }
-] as const;
-
 function BudgetSettlements({
   groupName, settlements, allTimeUnsettled, periodExpenses, balances, members, totalExpense, periodMode, periodLabel, periodKey, settlementMode, saving, currentUserId, isAdmin, isPeriodLocked,
   settlementRecords, onSettlementModeChange, onToggleLock, onSettle, onPartial, onUndo, settlementHistory
@@ -909,9 +890,6 @@ function BudgetSettlements({
   const currentPeriodHistory = settlementHistory.filter((log) => log.action.includes(periodKey));
   const [partialKey, setPartialKey] = useState<string | null>(null);
   const [partialInput, setPartialInput] = useState('');
-  const [settleTarget, setSettleTarget] = useState<{ from: string; to: string; amount: number; isPartial: boolean } | null>(null);
-  const [redirectedApp, setRedirectedApp] = useState<string | null>(null);
-  const [copiedUpi, setCopiedUpi] = useState(false);
   const [copiedSummary, setCopiedSummary] = useState(false);
   const [showAllTimeUnsettled, setShowAllTimeUnsettled] = useState(false);
   const [inspectTarget, setInspectTarget] = useState<{ from: string; to: string; amount: number } | null>(null);
@@ -960,18 +938,6 @@ function BudgetSettlements({
     }
   };
 
-  const openSettleModal = (from: string, to: string, amount: number, isPartial = false) => {
-    setSettleTarget({ from, to, amount, isPartial });
-    setRedirectedApp(null);
-    setCopiedUpi(false);
-  };
-
-  const closeSettleModal = () => {
-    setSettleTarget(null);
-    setRedirectedApp(null);
-    setCopiedUpi(false);
-  };
-
   const openPartial = (key: string, amount: number) => {
     setPartialKey(key);
     setPartialInput(String(Math.round((amount / 2) * 100) / 100));
@@ -982,10 +948,15 @@ function BudgetSettlements({
     setPartialInput('');
   };
 
-  const submitPartial = (from: string, to: string, fullAmount: number) => {
+  const submitPartial = async (from: string, to: string, fullAmount: number) => {
     const parsed = Math.round(Number(partialInput) * 100) / 100;
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > fullAmount) return;
-    openSettleModal(from, to, parsed, parsed < fullAmount);
+    if (parsed < fullAmount) {
+      await onPartial(from, to, parsed);
+    } else {
+      await onSettle(from, to, parsed);
+    }
+    closePartial();
   };
 
   return (
@@ -1145,7 +1116,7 @@ function BudgetSettlements({
                   className="my-btn"
                   disabled={saving || isPeriodLocked || !canSettle}
                   title={!canSettle ? `Only ${memberName(members, settlement.from)} or Admin can settle` : undefined}
-                  onClick={() => openSettleModal(settlement.from, settlement.to, settlement.amount)}
+                  onClick={() => onSettle(settlement.from, settlement.to, settlement.amount)}
                 >
                   SETTLED
                 </button>
@@ -1199,9 +1170,6 @@ function BudgetSettlements({
                       </button>
                     </div>
                   </div>
-                  <p className="text-[11px] leading-relaxed text-inkMuted">
-                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
-                  </p>
                 </div>
               )}
             </article>
@@ -1293,118 +1261,6 @@ function BudgetSettlements({
           </div>
         </Modal>
       )}
-
-      {settleTarget && (() => {
-        const recipient = members.find((m) => m.id === settleTarget.to);
-        const recipientName = memberName(members, settleTarget.to);
-        const payerName = memberName(members, settleTarget.from);
-        const savedUpi = (recipient?.upiId ?? '').trim();
-
-        return (
-          <Modal title={settleTarget.isPartial ? 'PAY & PARTIAL SETTLE' : 'PAY & SETTLE'} onClose={closeSettleModal}>
-            <div className="space-y-4">
-              <div className="rounded-xl border border-line bg-surface2/60 p-4 text-center">
-                <p className="text-sm text-inkMuted">
-                  <span className="font-semibold text-ink">{payerName}</span> pays{' '}
-                  <span className="font-semibold text-ink">{recipientName}</span>
-                </p>
-                <p className="mt-1 text-3xl font-bold text-negative">{currency.format(settleTarget.amount)}</p>
-              </div>
-
-              <div className="space-y-1.5">
-                <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">
-                  {recipientName}&apos;s UPI ID
-                </p>
-                {savedUpi ? (
-                  <div className="flex items-center justify-between gap-2 rounded-xl border border-lineStrong bg-surface2/50 px-3.5 py-2.5">
-                    <p className="min-w-0 truncate text-sm font-semibold text-ink">{savedUpi}</p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await navigator.clipboard?.writeText(savedUpi);
-                        setCopiedUpi(true);
-                        setRedirectedApp((prev) => prev ?? 'manual');
-                      }}
-                      className="flex shrink-0 items-center gap-1 rounded-lg border border-lineStrong bg-surface px-2.5 py-1 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
-                    >
-                      {copiedUpi ? <Check size={13} /> : <Copy size={13} />}
-                      {copiedUpi ? 'Copied' : 'Copy UPI'}
-                    </button>
-                  </div>
-                ) : (
-                  <p className="rounded-xl border border-negative/40 bg-negative/10 px-3.5 py-2.5 text-xs text-negative">
-                    No UPI ID saved for {recipientName}. Admin must add their UPI ID in the Accounts tab before settling.
-                  </p>
-                )}
-              </div>
-
-              {savedUpi && (
-                <div className="space-y-2">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-inkMuted">
-                    1. Redirect to payment app
-                  </p>
-                  <div className="grid grid-cols-2 gap-2">
-                    {paymentApps.map((app) => (
-                      <a
-                        key={app.id}
-                        href={buildUpiUrl(
-                          app.scheme,
-                          savedUpi,
-                          recipientName,
-                          settleTarget.amount,
-                          `SplitNest settlement (${periodKey})`
-                        )}
-                        className={`my-btn flex items-center justify-center py-2.5 text-center text-sm ${
-                          redirectedApp === app.id ? 'border-brand bg-brandSoft text-brandText' : ''
-                        }`}
-                        onClick={() => setRedirectedApp(app.id)}
-                      >
-                        {app.label}
-                      </a>
-                    ))}
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-inkMuted">
-                    Some UPI apps (e.g. GPay/PhonePe) block browser redirects to personal UPI IDs with a &ldquo;bank limit&rdquo; error. If that happens, tap <span className="font-semibold text-ink">Copy UPI</span> above and pay directly inside your UPI app.
-                  </p>
-                </div>
-              )}
-
-              <div className="space-y-2 border-t border-line pt-3">
-                {!redirectedApp && savedUpi && (
-                  <p className="text-center text-xs text-inkMuted">
-                    Select a payment app above to pay first, then mark as settled.
-                  </p>
-                )}
-                {redirectedApp && (
-                  <p className="text-center text-xs font-medium text-positive">
-                    Payment app opened. Confirm below once your payment is complete.
-                  </p>
-                )}
-                <button
-                  type="button"
-                  className="my-btn-primary w-full py-3 text-base"
-                  disabled={saving || !savedUpi || !redirectedApp}
-                  onClick={async () => {
-                    if (settleTarget.isPartial) {
-                      await onPartial(settleTarget.from, settleTarget.to, settleTarget.amount);
-                      closePartial();
-                    } else {
-                      await onSettle(settleTarget.from, settleTarget.to, settleTarget.amount);
-                    }
-                    closeSettleModal();
-                  }}
-                >
-                  {saving
-                    ? 'Saving...'
-                    : settleTarget.isPartial
-                      ? `Confirm Partial Payment (${currency.format(settleTarget.amount)})`
-                      : 'Mark as Settled'}
-                </button>
-              </div>
-            </div>
-          </Modal>
-        );
-      })()}
     </section>
   );
 }
