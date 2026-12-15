@@ -45,6 +45,11 @@ export type ExpenseItem = {
   participants: ParticipantShare[];
 };
 
+export type PayerShare = {
+  memberId: string;
+  amount: number;
+};
+
 export type Expense = {
   id: string;
   groupId: string;
@@ -54,6 +59,7 @@ export type Expense = {
   date: string;
   category: Category;
   paidBy: string;
+  paidByShares?: PayerShare[];
   createdBy?: string;
   splitMethod: SplitMethod;
   notes?: string;

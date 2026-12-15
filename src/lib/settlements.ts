@@ -65,9 +65,26 @@ export function calculateWeightedSplit(amount: number, inputs: ParticipantInput[
   );
 }
 
+export function getExpensePayers(expense: Pick<Expense, 'paidBy' | 'paidByShares' | 'amount'>) {
+  const valid = (expense.paidByShares ?? []).filter((p) => p.amount > 0);
+  if (valid.length > 0) return valid;
+  return [{ memberId: expense.paidBy, amount: expense.amount }];
+}
+
+export function getMemberPaidAmount(
+  expense: Pick<Expense, 'paidBy' | 'paidByShares' | 'amount'>,
+  memberId: string
+): number {
+  return roundMoney(
+    getExpensePayers(expense)
+      .filter((p) => p.memberId === memberId)
+      .reduce((sum, p) => sum + p.amount, 0)
+  );
+}
+
 export function calculateBalances(expenses: Expense[], memberIds: string[]): Balance[] {
   return memberIds.map((memberId) => {
-    const paid = roundMoney(expenses.filter((expense) => expense.paidBy === memberId).reduce((sum, expense) => sum + expense.amount, 0));
+    const paid = roundMoney(expenses.reduce((sum, expense) => sum + getMemberPaidAmount(expense, memberId), 0));
     const consumed = roundMoney(
       expenses.reduce((sum, expense) => sum + (expense.participants.find((participant) => participant.memberId === memberId)?.share ?? 0), 0)
     );
@@ -114,8 +131,13 @@ export function calculateRelationshipSettlements(expenses: Expense[]): Settlemen
   };
 
   expenses.forEach((expense) => {
+    const payers = getExpensePayers(expense);
+    const totalPaid = payers.reduce((sum, p) => sum + p.amount, 0) || expense.amount;
     expense.participants.forEach((participant) => {
-      addDebt(participant.memberId, expense.paidBy, participant.share);
+      payers.forEach((payer) => {
+        const portion = totalPaid > 0 ? roundMoney(participant.share * (payer.amount / totalPaid)) : 0;
+        addDebt(participant.memberId, payer.memberId, portion);
+      });
     });
   });
 

@@ -14,6 +14,14 @@ const participantSchema = new Schema(
   { _id: false }
 );
 
+const payerShareSchema = new Schema(
+  {
+    memberId: { type: String, required: true },
+    amount: { type: Number, required: true }
+  },
+  { _id: false }
+);
+
 const expenseItemSchema = new Schema(
   {
     title: { type: String, required: true },
@@ -33,6 +41,7 @@ const expenseSchema = new Schema(
     date: { type: String, required: true },
     category: { type: String, required: true },
     paidBy: { type: String, required: true },
+    paidByShares: { type: [payerShareSchema], default: undefined },
     createdBy: { type: String, required: true },
     splitMethod: {
       type: String,

@@ -35,7 +35,8 @@ import { ExpenseTimeline } from './components/ExpenseTimeline';
 import { LoginScreen } from './components/LoginScreen';
 import { MemberHistory } from './components/MemberHistory';
 import { SettlementSummary } from './components/SettlementSummary';
-import { currency, memberName } from './lib/utils';
+import { currency, formatPayerSummary, memberName } from './lib/utils';
+import { getMemberPaidAmount } from './lib/settlements';
 import { nameToUsername } from './lib/username';
 import {
   formatPeriodLabel,
@@ -185,7 +186,7 @@ export default function App() {
       periodExpenses
         .filter((expense) => (categoryFilter ? expense.category === categoryFilter : true))
         .filter((expense) => {
-          if (ownerFilter === 'paid_by_me') return expense.paidBy === state.currentUserId;
+          if (ownerFilter === 'paid_by_me') return getMemberPaidAmount(expense, state.currentUserId) > 0;
           if (ownerFilter === 'my_share') {
             return expense.participants.some((p) => p.memberId === state.currentUserId && p.share > 0);
           }
@@ -193,7 +194,7 @@ export default function App() {
         })
         .filter((expense) => {
           if (!normalizedSearch) return true;
-          return [expense.title, expense.category, expense.notes, memberName(state.members, expense.paidBy)]
+          return [expense.title, expense.category, expense.notes, formatPayerSummary(state.members, expense)]
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(normalizedSearch));
         })
@@ -1234,8 +1235,8 @@ function BudgetSettlements({
               {(() => {
                 const relevant = periodExpenses.filter(
                   (e) =>
-                    (e.paidBy === inspectTarget.to && e.participants.some((p) => p.memberId === inspectTarget.from && p.share > 0)) ||
-                    (e.paidBy === inspectTarget.from && e.participants.some((p) => p.memberId === inspectTarget.to && p.share > 0))
+                    (getMemberPaidAmount(e, inspectTarget.to) > 0 && e.participants.some((p) => p.memberId === inspectTarget.from && p.share > 0)) ||
+                    (getMemberPaidAmount(e, inspectTarget.from) > 0 && e.participants.some((p) => p.memberId === inspectTarget.to && p.share > 0))
                 );
                 if (relevant.length === 0) {
                   return <p className="text-sm text-inkMuted">Combined via Optimized balance simplification across other members.</p>;
@@ -1247,7 +1248,7 @@ function BudgetSettlements({
                       <div className="min-w-0">
                         <p className="truncate font-semibold text-ink">{e.title || e.category}</p>
                         <p className="text-xs text-inkMuted">
-                          {e.date} · Paid by {memberName(members, e.paidBy)}
+                          {e.date} · Paid by {formatPayerSummary(members, e)}
                         </p>
                       </div>
                       <span className="shrink-0 font-semibold text-ink">
@@ -1549,8 +1550,8 @@ function CategoriesScreen({
         .map((member) => ({
           member,
           amount: expenses
-            .filter((expense) => expense.category === entry.category && expense.paidBy === member.id)
-            .reduce((sum, expense) => sum + expense.amount, 0)
+            .filter((expense) => expense.category === entry.category)
+            .reduce((sum, expense) => sum + getMemberPaidAmount(expense, member.id), 0)
         }))
         .filter(({ amount }) => amount > 0)
         .sort((a, b) => b.amount - a.amount)
@@ -1857,7 +1858,7 @@ function ReportsScreen({
   const reportExpenses = useMemo(
     () =>
       (reportType === 'individual'
-        ? expenses.filter((expense) => expense.paidBy === selectedMemberId)
+        ? expenses.filter((expense) => getMemberPaidAmount(expense, selectedMemberId) > 0)
         : expenses
       ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
     [expenses, reportType, selectedMemberId]
@@ -1879,8 +1880,8 @@ function ReportsScreen({
     .sort((a, b) => b.amount - a.amount);
   const personRows = members
     .map((member) => {
-      const memberExpenses = reportExpenses.filter((expense) => expense.paidBy === member.id);
-      const amount = memberExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+      const memberExpenses = reportExpenses.filter((expense) => getMemberPaidAmount(expense, member.id) > 0);
+      const amount = memberExpenses.reduce((sum, expense) => sum + getMemberPaidAmount(expense, member.id), 0);
       return {
         member,
         amount,
@@ -1901,7 +1902,7 @@ function ReportsScreen({
       ['Date', 'Person Name', 'Category', 'Expense Description', 'Amount', 'Notes'],
       ...reportExpenses.map((expense) => [
         expense.date,
-        memberName(members, expense.paidBy),
+        formatPayerSummary(members, expense),
         expense.category,
         expense.title || expense.description || expense.category,
         String(expense.amount),
@@ -2026,7 +2027,7 @@ function ReportsScreen({
             headers={['Date', 'Person', 'Category', 'Description', 'Amount', 'Notes']}
             rows={reportExpenses.map((expense) => [
               expense.date,
-              memberName(members, expense.paidBy),
+              formatPayerSummary(members, expense),
               expense.category,
               expense.title || expense.description || expense.category,
               currency.format(expense.amount),
@@ -2157,7 +2158,7 @@ function buildReportHtml({
   ${reportType === 'group' ? tableHtml('Person-wise Summary', ['Person', 'Transactions', 'Amount', 'Contribution'], personRows.map((row) => [row.member.name, String(row.count), currency.format(row.amount), `${row.percent.toFixed(1)}%`])) : ''}
   ${tableHtml('Detailed Expense Records', ['Date', 'Person', 'Category', 'Description', 'Amount', 'Notes'], expenses.map((expense) => [
     expense.date,
-    memberName(members, expense.paidBy),
+    formatPayerSummary(members, expense),
     expense.category,
     expense.title || expense.description || expense.category,
     currency.format(expense.amount),

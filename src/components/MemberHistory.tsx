@@ -1,5 +1,6 @@
 import { ChevronLeft, Utensils } from 'lucide-react';
 import type { Expense, Member } from '../lib/types';
+import { getMemberPaidAmount } from '../lib/settlements';
 import { currency, memberName } from '../lib/utils';
 import type { PeriodMode } from '../lib/period';
 
@@ -31,14 +32,12 @@ export function MemberHistory({
 }: MemberHistoryProps) {
   const memberExpenses = expenses.filter(
     (expense) =>
-      expense.paidBy === memberId ||
+      getMemberPaidAmount(expense, memberId) > 0 ||
       expense.createdBy === memberId ||
       expense.participants.some((p) => p.memberId === memberId)
   );
 
-  const totalPaid = memberExpenses
-    .filter((e) => e.paidBy === memberId)
-    .reduce((sum, e) => sum + e.amount, 0);
+  const totalPaid = memberExpenses.reduce((sum, e) => sum + getMemberPaidAmount(e, memberId), 0);
 
   const totalShare = memberExpenses.reduce(
     (sum, e) => sum + (e.participants.find((p) => p.memberId === memberId)?.share ?? 0),
@@ -48,8 +47,8 @@ export function MemberHistory({
     .map((category) => ({
       category,
       amount: memberExpenses
-        .filter((expense) => expense.category === category && expense.paidBy === memberId)
-        .reduce((sum, expense) => sum + expense.amount, 0)
+        .filter((expense) => expense.category === category)
+        .reduce((sum, expense) => sum + getMemberPaidAmount(expense, memberId), 0)
     }))
     .filter((entry) => entry.amount > 0)
     .sort((a, b) => b.amount - a.amount);
@@ -110,7 +109,8 @@ export function MemberHistory({
           <div className="divide-y divide-line">
             {items.map((expense) => {
               const share = expense.participants.find((p) => p.memberId === memberId)?.share ?? 0;
-              const isPayer = expense.paidBy === memberId;
+              const paidAmount = getMemberPaidAmount(expense, memberId);
+              const isPayer = paidAmount > 0;
               const creator = expense.createdBy ?? expense.paidBy;
               return (
                 <article key={expense.id} className="flex items-start gap-3 py-3.5">
@@ -121,7 +121,7 @@ export function MemberHistory({
                     <h4 className="font-semibold text-ink">{expense.title || expense.category}</h4>
                     <p className="mt-0.5 text-sm text-inkMuted">
                       {isPayer ? (
-                        <>Paid {currency.format(expense.amount)}</>
+                        <>Paid {currency.format(paidAmount)}</>
                       ) : (
                         <>Share {currency.format(share)}</>
                       )}

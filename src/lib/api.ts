@@ -53,6 +53,7 @@ export type ExpenseDraft = {
   date: string;
   category: string;
   paidBy: string;
+  paidByShares?: import('./types').PayerShare[];
   splitMethod: import('./types').SplitMethod;
   notes?: string;
   items?: import('./types').ExpenseItem[];

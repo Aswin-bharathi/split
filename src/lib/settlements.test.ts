@@ -2,6 +2,7 @@ import {
   applySettlementRecordsToBalances,
   applySettlementRecordsToRelationships,
   calculateBalances,
+  calculateEqualSplit,
   calculateQuantitySplit,
   calculateRelationshipSettlements,
   simplifyDebts
@@ -105,6 +106,44 @@ assertEqual(
   applySettlementRecordsToRelationships(relationshipSettlements, [{ from: 'hari', to: 'siva', amount: 100 }]),
   [],
   'An optimized chain payment should clear the matching relationship obligations.'
+);
+
+const fiveMembers = ['aswin', 'hari', 'siva', 'veera', 'mari'];
+const multiPayerExpense: Expense[] = [
+  {
+    id: 'rice-multi',
+    groupId: 'hostel',
+    title: 'Rice',
+    amount: 550,
+    date: '2026-12-15',
+    category: 'Food',
+    paidBy: 'aswin',
+    paidByShares: [
+      { memberId: 'aswin', amount: 400 },
+      { memberId: 'hari', amount: 150 }
+    ],
+    splitMethod: 'equal',
+    participants: calculateEqualSplit(550, fiveMembers),
+    createdAt: '2026-12-15T06:00:00.000Z',
+    updatedAt: '2026-12-15T06:00:00.000Z'
+  }
+];
+
+const multiBalances = calculateBalances(multiPayerExpense, fiveMembers);
+assertEqual(
+  multiBalances.find((b) => b.memberId === 'aswin')?.balance,
+  290,
+  'Primary payer should get credited 400 - 110 = 290.'
+);
+assertEqual(
+  multiBalances.find((b) => b.memberId === 'hari')?.balance,
+  40,
+  'Secondary payer should get credited 150 - 110 = 40.'
+);
+assertEqual(
+  multiBalances.find((b) => b.memberId === 'siva')?.balance,
+  -110,
+  'Non-payer should owe 110.'
 );
 
 console.log('Settlement engine checks passed.');

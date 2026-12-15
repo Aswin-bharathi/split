@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
-import type { Member } from './types';
+import type { Expense, Member } from './types';
 
 export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs));
 
@@ -30,6 +30,17 @@ export const compactCurrency = new Intl.NumberFormat('en-IN', {
 });
 
 export const memberName = (members: Member[], id: string) => members.find((member) => member.id === id)?.name ?? 'Unknown';
+
+export const formatPayerSummary = (members: Member[], expense: Pick<Expense, 'paidBy' | 'paidByShares'>) => {
+  const shares = (expense.paidByShares ?? []).filter((p) => p.amount > 0);
+  if (shares.length > 1) {
+    return shares.map((p) => `${memberName(members, p.memberId)} (${formatShareCurrency(p.amount)})`).join(' + ');
+  }
+  if (shares.length === 1) {
+    return memberName(members, shares[0].memberId);
+  }
+  return memberName(members, expense.paidBy);
+};
 
 export const initialsColor = (id: string) => {
   const colors = ['bg-primary', 'bg-secondary', 'bg-success', 'bg-cyan-500', 'bg-amber-500'];

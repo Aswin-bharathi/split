@@ -13,7 +13,7 @@ import {
   calculateRelationshipSettlements,
   simplifyDebts
 } from '../lib/settlements';
-import type { ActivityLog, Expense, ExpenseItem, Group, Member, MemberRole, Notification, ParticipantInput, ParticipantShare, SettlementRecord, SplitMethod } from '../lib/types';
+import type { ActivityLog, Expense, ExpenseItem, Group, Member, MemberRole, Notification, ParticipantInput, ParticipantShare, PayerShare, SettlementRecord, SplitMethod } from '../lib/types';
 
 type ExpenseDraft = {
   title: string;
@@ -22,6 +22,7 @@ type ExpenseDraft = {
   date: string;
   category: Expense['category'];
   paidBy: string;
+  paidByShares?: PayerShare[];
   splitMethod: SplitMethod;
   notes?: string;
   items?: ExpenseItem[];
@@ -288,6 +289,7 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
       date: draft.date,
       category: draft.category,
       paidBy: draft.paidBy,
+      paidByShares: draft.paidByShares,
       splitMethod: draft.splitMethod,
       notes: draft.notes,
       items: draft.items,
@@ -314,6 +316,7 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
       date: draft.date,
       category: draft.category,
       paidBy: draft.paidBy,
+      paidByShares: draft.paidByShares,
       splitMethod: draft.splitMethod,
       notes: draft.notes,
       items: draft.items,

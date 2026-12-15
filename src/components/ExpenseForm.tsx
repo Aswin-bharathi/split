@@ -2,7 +2,7 @@ import { Calculator, Check, CircleDollarSign, NotebookText, Plus, Sparkles, Tag,
 import { useEffect, useMemo, useState } from 'react';
 import { defaultSplitForCategory } from '../lib/categories';
 import { calculateEqualSplit, calculateQuantitySplit } from '../lib/settlements';
-import type { Category, Expense, ExpenseItem, Member, ParticipantInput, ParticipantShare, SplitMethod } from '../lib/types';
+import type { Category, Expense, ExpenseItem, Member, ParticipantInput, ParticipantShare, PayerShare, SplitMethod } from '../lib/types';
 import { currency, memberName } from '../lib/utils';
 
 const methods: SplitMethod[] = ['equal', 'quantity', 'percentage', 'exact', 'weighted', 'itemized'];
@@ -14,6 +14,7 @@ type Draft = {
   date: string;
   category: Category;
   paidBy: string;
+  paidByShares?: PayerShare[];
   splitMethod: SplitMethod;
   notes?: string;
   items?: ExpenseItem[];
@@ -121,6 +122,8 @@ export function ExpenseForm({
   const [date, setDate] = useState(today);
   const [category, setCategory] = useState<Category>(() => categories[0] ?? '');
   const [paidBy, setPaidBy] = useState(defaultPaidBy);
+  const [multiPayer, setMultiPayer] = useState(false);
+  const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [splitMethod, setSplitMethod] = useState<SplitMethod>('equal');
   const [notes, setNotes] = useState('');
   const [includedEqualIds, setIncludedEqualIds] = useState<string[]>(defaultActiveIds);
@@ -156,6 +159,19 @@ export function ExpenseForm({
     setDate(editingExpense.date);
     setCategory(editingExpense.category);
     setPaidBy(editingExpense.paidBy);
+    const existingPayers = (editingExpense.paidByShares ?? []).filter((p) => p.amount > 0);
+    if (existingPayers.length > 1) {
+      setMultiPayer(true);
+      setPayerAmounts(
+        existingPayers.reduce<Record<string, string>>((acc, p) => {
+          acc[p.memberId] = String(p.amount);
+          return acc;
+        }, {})
+      );
+    } else {
+      setMultiPayer(false);
+      setPayerAmounts({});
+    }
     setSplitMethod(editingExpense.splitMethod);
     setNotes(editingExpense.notes ?? '');
     setIncludedEqualIds(
@@ -364,7 +380,39 @@ export function ExpenseForm({
     );
   };
 
+  const payerTotal = useMemo(
+    () => Math.round(members.reduce((sum, m) => sum + (Number(payerAmounts[m.id]) || 0), 0) * 100) / 100,
+    [members, payerAmounts]
+  );
+  const payerRemaining = Math.round((amount - payerTotal) * 100) / 100;
+  const isPayerValid = !multiPayer || (payerTotal > 0 && Math.abs(payerRemaining) < 0.01);
+
+  const toggleMultiPayer = () => {
+    setMultiPayer((prev) => {
+      const next = !prev;
+      if (next) {
+        const hasAny = members.some((m) => (Number(payerAmounts[m.id]) || 0) > 0);
+        if (!hasAny && paidBy) {
+          setPayerAmounts({ [paidBy]: amount > 0 ? String(amount) : '' });
+        }
+      }
+      return next;
+    });
+  };
+
   const submit = async () => {
+    const builtPaidByShares = multiPayer
+      ? members
+          .map((m) => ({ memberId: m.id, amount: Math.round((Number(payerAmounts[m.id]) || 0) * 100) / 100 }))
+          .filter((p) => p.amount > 0)
+      : undefined;
+    const resolvedPaidBy =
+      builtPaidByShares && builtPaidByShares.length > 0
+        ? [...builtPaidByShares].sort((a, b) => b.amount - a.amount)[0].memberId
+        : paidBy;
+    const resolvedPaidByShares =
+      builtPaidByShares && builtPaidByShares.length > 1 ? builtPaidByShares : undefined;
+
     if (splitMethod === 'itemized') {
       const validItems = itemRows.filter((row) => {
         if ((Number(row.amount) || 0) <= 0) return false;
@@ -398,7 +446,8 @@ export function ExpenseForm({
         amount: itemizedTotal,
         date,
         category,
-        paidBy,
+        paidBy: resolvedPaidBy,
+        paidByShares: resolvedPaidByShares,
         splitMethod: 'itemized',
         notes,
         items: builtItems,
@@ -408,6 +457,8 @@ export function ExpenseForm({
       if (!editingExpense) {
         setTitle('');
         setNotes('');
+        setMultiPayer(false);
+        setPayerAmounts({});
         setItemRows([{ id: 'item-1', title: '', amount: '', splitMode: 'equal', memberIds: defaultActiveIds, quantities: { ...defaultItemQuantities } }]);
       }
       return;
@@ -425,7 +476,8 @@ export function ExpenseForm({
           amount,
           date,
           category,
-          paidBy,
+          paidBy: resolvedPaidBy,
+          paidByShares: resolvedPaidByShares,
           splitMethod: 'weighted',
           notes,
           participants
@@ -437,7 +489,8 @@ export function ExpenseForm({
           amount,
           date,
           category,
-          paidBy,
+          paidBy: resolvedPaidBy,
+          paidByShares: resolvedPaidByShares,
           splitMethod: 'equal',
           notes,
           participants
@@ -447,6 +500,8 @@ export function ExpenseForm({
         setTitle('');
         setAmountText('0');
         setNotes('');
+        setMultiPayer(false);
+        setPayerAmounts({});
       }
       return;
     }
@@ -471,7 +526,8 @@ export function ExpenseForm({
       amount,
       date,
       category,
-      paidBy,
+      paidBy: resolvedPaidBy,
+      paidByShares: resolvedPaidByShares,
       splitMethod,
       notes,
       participants
@@ -481,6 +537,8 @@ export function ExpenseForm({
       setTitle('');
       setAmountText('0');
       setNotes('');
+      setMultiPayer(false);
+      setPayerAmounts({});
       setOneOnOneOpen(false);
     }
   };
@@ -489,6 +547,7 @@ export function ExpenseForm({
     amount > 0 &&
     !saving &&
     Boolean(category) &&
+    isPayerValid &&
     !(splitMethod === 'quantity' && splitTotal <= 0) &&
     !(splitMethod === 'equal' && totalEqualUnits <= 0);
 
@@ -539,16 +598,27 @@ export function ExpenseForm({
         </div>
 
         <div className="grid grid-cols-1 gap-2 min-[420px]:grid-cols-2">
-          <label className="expense-select">
-            <UserRound size={19} className="text-inkMuted" />
-            <select value={paidBy} onChange={(event) => setPaidBy(event.target.value)}>
-              {members.map((member) => (
-                <option key={member.id} value={member.id}>
-                  {member.id === currentUserId ? `${member.name} (Me)` : member.name}
-                </option>
-              ))}
-            </select>
-          </label>
+          {!multiPayer ? (
+            <label className="expense-select">
+              <UserRound size={19} className="text-inkMuted" />
+              <select value={paidBy} onChange={(event) => setPaidBy(event.target.value)}>
+                {members.map((member) => (
+                  <option key={member.id} value={member.id}>
+                    {member.id === currentUserId ? `${member.name} (Me)` : member.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <button
+              type="button"
+              onClick={toggleMultiPayer}
+              className="flex min-h-12 items-center justify-between rounded-xl border border-brand bg-brandSoft px-3.5 text-sm font-semibold text-brandText"
+            >
+              <span>Multiple Payers</span>
+              <span className="text-xs underline">Switch to Single</span>
+            </button>
+          )}
           <label className="expense-select">
             <Tag size={19} className="text-inkMuted" />
             {categories.length > 0 ? (
@@ -560,6 +630,74 @@ export function ExpenseForm({
             )}
           </label>
         </div>
+
+        {!multiPayer && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={toggleMultiPayer}
+              className="text-xs font-semibold text-brandText transition hover:underline"
+            >
+              + Multiple Payers (e.g. A paid ₹400, B paid ₹150)
+            </button>
+          </div>
+        )}
+
+        {multiPayer && (
+          <div className="space-y-2 rounded-xl border border-lineStrong bg-surface2/50 p-3">
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+              <span className="font-semibold uppercase tracking-wide text-inkMuted">Who paid how much?</span>
+              <span className={`font-semibold ${Math.abs(payerRemaining) < 0.01 && payerTotal > 0 ? 'text-positive' : 'text-negative'}`}>
+                {currency.format(payerTotal)} / {currency.format(amount)}
+                {Math.abs(payerRemaining) >= 0.01 && amount > 0
+                  ? payerRemaining > 0
+                    ? ` (${currency.format(payerRemaining)} left)`
+                    : ` (${currency.format(Math.abs(payerRemaining))} over)`
+                  : ''}
+              </span>
+            </div>
+            <div className="space-y-1.5">
+              {members.map((member) => {
+                const currentVal = Number(payerAmounts[member.id]) || 0;
+                return (
+                  <div key={member.id} className="flex items-center justify-between gap-2">
+                    <span className="truncate text-sm font-medium text-ink">
+                      {member.id === currentUserId ? `${member.name} (Me)` : member.name}
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      {payerRemaining > 0.01 && currentVal === 0 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setPayerAmounts((prev) => ({
+                              ...prev,
+                              [member.id]: String(Math.round(payerRemaining * 100) / 100)
+                            }))
+                          }
+                          className="rounded-lg border border-lineStrong bg-surface px-2 py-1 text-[11px] font-semibold text-brandText hover:border-brand hover:bg-brandSoft"
+                        >
+                          Fill {currency.format(payerRemaining)}
+                        </button>
+                      )}
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        inputMode="decimal"
+                        placeholder="0"
+                        value={payerAmounts[member.id] ?? ''}
+                        onChange={(event) =>
+                          setPayerAmounts((prev) => ({ ...prev, [member.id]: event.target.value }))
+                        }
+                        className="w-24 rounded-lg border border-lineStrong bg-surface px-2.5 py-1.5 text-right text-sm font-semibold text-ink outline-none focus:border-brand"
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         <textarea
           className="min-h-16 rounded-xl border border-lineStrong bg-surface2/60 px-4 py-2.5 text-sm text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:text-base"

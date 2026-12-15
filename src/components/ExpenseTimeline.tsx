@@ -1,7 +1,7 @@
 import { ChevronDown, ChevronUp, Copy, Pencil, Trash2, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import type { Expense, Member } from '../lib/types';
-import { currency, formatShareCurrency, memberName } from '../lib/utils';
+import { currency, formatPayerSummary, formatShareCurrency, memberName } from '../lib/utils';
 
 type ExpenseTimelineProps = {
   expenses: Expense[];
@@ -44,7 +44,7 @@ export function ExpenseTimeline({ expenses, members, canManage, shareForMemberId
           <h2 className="border-b border-line pb-2.5 text-sm font-bold uppercase tracking-wide text-brandText sm:text-base">{label}</h2>
           <div className="divide-y divide-line">
             {items.map((expense) => {
-              const payer = memberName(members, expense.paidBy);
+              const payer = formatPayerSummary(members, expense);
               const detail = expense.title && expense.title !== expense.category ? expense.title : expense.notes;
               const memberShare = shareForMemberId
                 ? (expense.participants.find((p) => p.memberId === shareForMemberId)?.share ?? 0)
