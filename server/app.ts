@@ -36,7 +36,7 @@ export function createApp() {
 
   app.use(cors(corsOptions));
 
-  app.use(express.json());
+  app.use(express.json({ limit: '10mb' }));
 
   app.use("/api/auth", authRouter);
   app.use("/api", apiRouter);

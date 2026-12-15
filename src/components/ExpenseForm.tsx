@@ -126,7 +126,9 @@ export function ExpenseForm({
   const [payerAmounts, setPayerAmounts] = useState<Record<string, string>>({});
   const [splitMethod, setSplitMethod] = useState<SplitMethod>('equal');
   const [notes, setNotes] = useState('');
+  const [notesFocused, setNotesFocused] = useState(false);
   const [includedEqualIds, setIncludedEqualIds] = useState<string[]>(defaultActiveIds);
+  const [includedQuantityIds, setIncludedQuantityIds] = useState<string[]>(defaultActiveIds);
   const [memberValues, setMemberValues] = useState<Record<string, string>>(() => blankValues(members, awayMemberIds));
   const [lastQuantities, setLastQuantities] = useState<Record<string, string>>(() => blankValues(members, awayMemberIds));
   const defaultItemQuantities = useMemo(
@@ -176,6 +178,11 @@ export function ExpenseForm({
     setNotes(editingExpense.notes ?? '');
     setIncludedEqualIds(
       editingExpense.participants.filter((p) => p.share > 0).map((p) => p.memberId)
+    );
+    setIncludedQuantityIds(
+      editingExpense.participants
+        .filter((p) => (p.input?.quantity ?? p.share) > 0)
+        .map((p) => p.memberId)
     );
     setMemberValues(
       editingExpense.participants.reduce<Record<string, string>>((acc, participant) => {
@@ -228,6 +235,22 @@ export function ExpenseForm({
     }
     return Array.from(seen.values());
   }, [pastExpenses, title]);
+
+  // Smart Notes Auto-Complete suggestions from past expenses
+  const noteSuggestions = useMemo(() => {
+    const q = notes.trim().toLowerCase();
+    const seen = new Map<string, Expense>();
+    for (const exp of pastExpenses) {
+      const noteText = (exp.notes ?? '').trim();
+      const key = noteText.toLowerCase();
+      if (!key || seen.has(key)) continue;
+      if (!q || key.includes(q)) {
+        seen.set(key, exp);
+      }
+      if (seen.size >= 6) break;
+    }
+    return Array.from(seen.values());
+  }, [notes, pastExpenses]);
 
   const totalEqualUnits = includedEqualIds.length;
 
@@ -283,7 +306,12 @@ export function ExpenseForm({
     const method = defaultSplitForCategory(next);
     setSplitMethod(method);
     setOneOnOneOpen(false);
-    setMemberValues(valuesForMethod(method, members, amount, awayMemberIds));
+    const nextValues = valuesForMethod(method, members, amount, awayMemberIds);
+    setMemberValues(nextValues);
+    if (method === 'quantity') {
+      setLastQuantities(nextValues);
+      setIncludedQuantityIds(defaultActiveIds);
+    }
   };
 
   const changeMethod = (method: SplitMethod) => {
@@ -294,6 +322,7 @@ export function ExpenseForm({
     setMemberValues(nextValues);
     if (method === 'quantity') {
       setLastQuantities(nextValues);
+      setIncludedQuantityIds(defaultActiveIds);
     }
   };
 
@@ -318,9 +347,11 @@ export function ExpenseForm({
 
   const toggleQuantityMember = (memberId: string, checked: boolean) => {
     if (checked) {
+      setIncludedQuantityIds((prev) => (prev.includes(memberId) ? prev : [...prev, memberId]));
       const restored = Number(lastQuantities[memberId]) > 0 ? lastQuantities[memberId] : '1';
       setMemberValues((current) => ({ ...current, [memberId]: restored }));
     } else {
+      setIncludedQuantityIds((prev) => prev.filter((id) => id !== memberId));
       const currentVal = memberValues[memberId];
       if (Number(currentVal) > 0) {
         setLastQuantities((prev) => ({ ...prev, [memberId]: currentVal }));
@@ -348,7 +379,27 @@ export function ExpenseForm({
     setTitleFocused(false);
     if (exp.splitMethod !== 'itemized') {
       setSplitMethod(exp.splitMethod);
-      setMemberValues(valuesForMethod(exp.splitMethod, members, amount, awayMemberIds));
+      const nextValues = valuesForMethod(exp.splitMethod, members, amount, awayMemberIds);
+      setMemberValues(nextValues);
+      if (exp.splitMethod === 'quantity') {
+        setLastQuantities(nextValues);
+        setIncludedQuantityIds(defaultActiveIds);
+      }
+    }
+  };
+
+  const applyNoteSuggestion = (exp: Expense) => {
+    setNotes((exp.notes ?? '').trim());
+    setCategory(exp.category);
+    setNotesFocused(false);
+    if (exp.splitMethod !== 'itemized') {
+      setSplitMethod(exp.splitMethod);
+      const nextValues = valuesForMethod(exp.splitMethod, members, amount, awayMemberIds);
+      setMemberValues(nextValues);
+      if (exp.splitMethod === 'quantity') {
+        setLastQuantities(nextValues);
+        setIncludedQuantityIds(defaultActiveIds);
+      }
     }
   };
 
@@ -514,7 +565,9 @@ export function ExpenseForm({
 
     const participants = members.map((member) => {
       const value = Number(sourceValues[member.id]) || 0;
-      if (splitMethod === 'quantity') return { memberId: member.id, quantity: value };
+      if (splitMethod === 'quantity') {
+        return { memberId: member.id, quantity: includedQuantityIds.includes(member.id) ? value : 0 };
+      }
       if (splitMethod === 'percentage') return { memberId: member.id, percentage: value };
       if (splitMethod === 'exact') return { memberId: member.id, exactAmount: value };
       if (splitMethod === 'weighted') return { memberId: member.id, weight: value };
@@ -699,12 +752,36 @@ export function ExpenseForm({
           </div>
         )}
 
-        <textarea
-          className="min-h-16 rounded-xl border border-lineStrong bg-surface2/60 px-4 py-2.5 text-sm text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:text-base"
-          placeholder="Add notes (optional)"
-          value={notes}
-          onChange={(event) => setNotes(event.target.value)}
-        />
+        <div className="relative">
+          <textarea
+            className="min-h-16 w-full rounded-xl border border-lineStrong bg-surface2/60 px-4 py-2.5 text-sm text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:text-base"
+            placeholder="Add notes (optional)"
+            value={notes}
+            onFocus={() => setNotesFocused(true)}
+            onBlur={() => setTimeout(() => setNotesFocused(false), 160)}
+            onChange={(event) => setNotes(event.target.value)}
+          />
+          {notesFocused && !editingExpense && noteSuggestions.length > 0 && (
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              <span className="flex items-center gap-1 text-xs font-medium text-inkMuted">
+                <Sparkles size={12} className="text-brandText" /> Recent notes:
+              </span>
+              {noteSuggestions.map((exp) => (
+                <button
+                  key={exp.id}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    applyNoteSuggestion(exp);
+                  }}
+                  className="rounded-lg border border-lineStrong bg-surface2 px-2.5 py-1 text-xs font-medium text-ink transition hover:border-brand hover:bg-brandSoft hover:text-brandText"
+                >
+                  {exp.notes?.trim()} · {exp.category}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
 
         {splitMethod !== 'itemized' && (
           <>
@@ -941,8 +1018,7 @@ export function ExpenseForm({
             <div className="grid gap-2">
               {members.map((member) => {
                 const isQuantity = splitMethod === 'quantity';
-                const qtyValue = Number(memberValues[member.id]) || 0;
-                const isIncluded = !isQuantity || qtyValue > 0;
+                const isIncluded = !isQuantity || includedQuantityIds.includes(member.id);
                 const isAway = awayMemberIds.includes(member.id);
 
                 return (

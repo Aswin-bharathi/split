@@ -175,5 +175,12 @@ export const api = {
     request<{ group: import('./types').Group & { budgetLimit: number } }>(`/groups/${groupId}/budget`, {
       method: 'PATCH',
       body: JSON.stringify({ budgetLimit })
+    }),
+  exportBackup: () =>
+    request<{ version: number; exportedAt: string; data: Record<string, unknown[]> }>('/backup'),
+  restoreBackup: (payload: unknown) =>
+    request<{ ok: boolean; counts: Record<string, number> }>('/restore', {
+      method: 'POST',
+      body: JSON.stringify(payload)
     })
 };

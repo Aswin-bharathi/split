@@ -924,3 +924,110 @@ apiRouter.patch('/notifications/:id/read', requireAuth, async (req, res) => {
     res.status(500).json({ error: 'Failed to mark notification read' });
   }
 });
+
+const stripMongoMeta = <T extends Record<string, unknown>>(docs: T[]) =>
+  docs.map(({ _id, __v, ...rest }) => rest);
+
+apiRouter.get('/backup', requireAdmin, async (_req, res) => {
+  try {
+    const [groups, members, expenses, settlementRecords, categories, activityLogs, notifications] =
+      await Promise.all([
+        Group.find().lean(),
+        Member.find().lean(),
+        Expense.find().lean(),
+        SettlementRecord.find().lean(),
+        Category.find().lean(),
+        ActivityLog.find().lean(),
+        Notification.find().lean()
+      ]);
+
+    res.json({
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      data: {
+        groups: stripMongoMeta(groups as Record<string, unknown>[]),
+        members: stripMongoMeta(members as Record<string, unknown>[]),
+        expenses: stripMongoMeta(expenses as Record<string, unknown>[]),
+        settlementRecords: stripMongoMeta(settlementRecords as Record<string, unknown>[]),
+        categories: stripMongoMeta(categories as Record<string, unknown>[]),
+        activityLogs: stripMongoMeta(activityLogs as Record<string, unknown>[]),
+        notifications: stripMongoMeta(notifications as Record<string, unknown>[])
+      }
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to export backup' });
+  }
+});
+
+apiRouter.post('/restore', requireAdmin, async (req, res) => {
+  try {
+    const payload = req.body as {
+      version?: number;
+      data?: {
+        groups?: unknown[];
+        members?: unknown[];
+        expenses?: unknown[];
+        settlementRecords?: unknown[];
+        categories?: unknown[];
+        activityLogs?: unknown[];
+        notifications?: unknown[];
+      };
+    };
+
+    const data = payload?.data;
+    if (
+      !data ||
+      !Array.isArray(data.groups) ||
+      !Array.isArray(data.members) ||
+      !Array.isArray(data.expenses) ||
+      !Array.isArray(data.settlementRecords) ||
+      !Array.isArray(data.categories) ||
+      data.groups.length === 0 ||
+      data.members.length === 0
+    ) {
+      res.status(400).json({
+        error: 'Invalid backup file. Must contain non-empty groups and members arrays.'
+      });
+      return;
+    }
+
+    await Promise.all([
+      Group.deleteMany({}),
+      Member.deleteMany({}),
+      Expense.deleteMany({}),
+      SettlementRecord.deleteMany({}),
+      Category.deleteMany({}),
+      ActivityLog.deleteMany({}),
+      Notification.deleteMany({})
+    ]);
+
+    await Promise.all([
+      Group.insertMany(data.groups),
+      Member.insertMany(data.members),
+      data.expenses.length > 0 ? Expense.insertMany(data.expenses) : Promise.resolve(),
+      data.settlementRecords.length > 0 ? SettlementRecord.insertMany(data.settlementRecords) : Promise.resolve(),
+      data.categories.length > 0 ? Category.insertMany(data.categories) : Promise.resolve(),
+      Array.isArray(data.activityLogs) && data.activityLogs.length > 0
+        ? ActivityLog.insertMany(data.activityLogs)
+        : Promise.resolve(),
+      Array.isArray(data.notifications) && data.notifications.length > 0
+        ? Notification.insertMany(data.notifications)
+        : Promise.resolve()
+    ]);
+
+    res.json({
+      ok: true,
+      counts: {
+        groups: data.groups.length,
+        members: data.members.length,
+        expenses: data.expenses.length,
+        settlementRecords: data.settlementRecords.length,
+        categories: data.categories.length
+      }
+    });
+  } catch (error) {
+    console.error(error);
+    res.status(500).json({ error: 'Failed to restore backup' });
+  }
+});

@@ -19,16 +19,19 @@ import {
   PieChart as PieIcon,
   Plus,
   RefreshCw,
+  Search,
   Sun,
   Tag,
   Trash2,
   Undo2,
   Unlock,
+  Upload,
   WalletCards,
   X
 } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ACCENT_OPTIONS, type AccentColor, type ThemeMode, useTheme } from './lib/theme';
+import { api } from './lib/api';
 import { AppHeader } from './components/AppHeader';
 import { ExpenseForm } from './components/ExpenseForm';
 import { ExpenseTimeline } from './components/ExpenseTimeline';
@@ -106,7 +109,6 @@ export default function App() {
   const [newGroupBudget, setNewGroupBudget] = useState('5000');
   const [newMemberName, setNewMemberName] = useState('');
   const [newMemberPassword, setNewMemberPassword] = useState('');
-  const [newMemberUpiId, setNewMemberUpiId] = useState('');
   const [newCategoryName, setNewCategoryName] = useState('');
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [reportType, setReportType] = useState<'group' | 'individual'>('group');
@@ -202,7 +204,13 @@ export default function App() {
         })
         .filter((expense) => {
           if (!normalizedSearch) return true;
-          return [expense.title, expense.category, expense.notes, formatPayerSummary(state.members, expense)]
+          return [
+            expense.title,
+            expense.category,
+            expense.notes,
+            formatPayerSummary(state.members, expense),
+            ...(expense.items ?? []).map((item) => item.title)
+          ]
             .filter(Boolean)
             .some((value) => String(value).toLowerCase().includes(normalizedSearch));
         })
@@ -549,6 +557,54 @@ export default function App() {
                         </span>
                       )}
                     </div>
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="relative flex-1">
+                        <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-inkMuted" />
+                        <input
+                          type="text"
+                          value={searchTerm}
+                          onChange={(e) => setSearchTerm(e.target.value)}
+                          placeholder="Search Rice, Eggs, Gas, payer..."
+                          className="w-full rounded-xl border border-lineStrong bg-surface py-2 pl-9 pr-8 text-xs font-medium text-ink outline-none transition placeholder:text-inkSubtle focus:border-brand sm:text-sm"
+                        />
+                        {searchTerm && (
+                          <button
+                            type="button"
+                            onClick={() => setSearchTerm('')}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-inkMuted hover:text-ink"
+                            aria-label="Clear search"
+                          >
+                            <X size={14} />
+                          </button>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <select
+                          value={categoryFilter ?? ''}
+                          onChange={(e) => setCategoryFilter(e.target.value || null)}
+                          aria-label="Filter by category"
+                          className="rounded-xl border border-lineStrong bg-surface px-3 py-2 text-xs font-semibold text-ink outline-none transition focus:border-brand sm:text-sm"
+                        >
+                          <option value="">All Categories</option>
+                          {state.expenseCategories.map((cat) => (
+                            <option key={cat} value={cat}>{cat}</option>
+                          ))}
+                        </select>
+                        {(searchTerm || categoryFilter || ownerFilter !== 'all') && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSearchTerm('');
+                              setCategoryFilter(null);
+                              setOwnerFilter('all');
+                            }}
+                            className="rounded-xl border border-lineStrong bg-surface px-2.5 py-2 text-xs font-semibold text-inkMuted transition hover:text-ink"
+                          >
+                            Reset
+                          </button>
+                        )}
+                      </div>
+                    </div>
                     {isPeriodLocked && (
                       <div className="flex items-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-2.5 text-xs font-medium text-amber-300">
                         <Lock size={14} /> This period is locked by Admin. Expenses cannot be added, edited, or deleted.
@@ -672,7 +728,6 @@ export default function App() {
                         onConfirm: () => runAction(() => state.undoSettlement(recordId))
                       })
                     }
-                    onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                   />
                 )}
 
@@ -700,7 +755,6 @@ export default function App() {
                     }
                     onToggleRoomAdmin={(memberId, isRoomAdmin) => runAction(() => state.toggleGroupAdmin(memberId, isRoomAdmin))}
                     onToggleAway={(memberId, away) => runAction(() => state.toggleMemberAway(memberId, away))}
-                    onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                     onUpdatePassword={(memberId, password) => runAction(() => state.updateMemberPassword(memberId, password))}
                   />
                 )}
@@ -745,6 +799,8 @@ export default function App() {
                     periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
                     reportType={reportType}
                     selectedMemberId={reportMemberId}
+                    isSuperAdmin={userIsSuperAdmin}
+                    onRestored={handleRefresh}
                     onPeriodModeChange={changePeriodMode}
                     onReportTypeChange={setReportType}
                     onMemberChange={setReportMemberId}
@@ -754,6 +810,12 @@ export default function App() {
 
               {drawerOpen && (
                 <SideDrawer
+                  currentUserName={state.currentUser?.name ?? ''}
+                  isAdmin={userIsAdmin}
+                  isSuperAdmin={userIsSuperAdmin}
+                  groups={state.groups}
+                  activeGroupId={group?.id ?? ''}
+                  onGroupChange={state.setActiveGroup}
                   notifications={state.notifications}
                   activityLogs={groupActivityLogs}
                   members={state.members}
@@ -766,7 +828,7 @@ export default function App() {
               )}
 
               {accountDialogOpen && (
-                <Modal title="ADD NEW MEMBER" onClose={() => { setAccountDialogOpen(false); setNewMemberPassword(''); setNewMemberUpiId(''); }}>
+                <Modal title="ADD NEW MEMBER" onClose={() => { setAccountDialogOpen(false); setNewMemberPassword(''); }}>
                   <div className="space-y-4">
                     <input
                       className="my-input w-full"
@@ -781,13 +843,6 @@ export default function App() {
                       value={newMemberPassword}
                       onChange={(event) => setNewMemberPassword(event.target.value)}
                     />
-                    <input
-                      type="text"
-                      className="my-input w-full"
-                      placeholder="UPI ID (optional, e.g. name@okicici)"
-                      value={newMemberUpiId}
-                      onChange={(event) => setNewMemberUpiId(event.target.value)}
-                    />
                     <p className="text-xs text-inkMuted">
                       {newMemberName.trim()
                         ? `Username: ${nameToUsername(newMemberName.trim()) || '(invalid name)'}`
@@ -801,10 +856,9 @@ export default function App() {
                           const name = newMemberName.trim();
                           const password = newMemberPassword.trim();
                           if (!name || !password) return;
-                          await state.addMember(name, password, undefined, newMemberUpiId.trim() || undefined);
+                          await state.addMember(name, password);
                           setNewMemberName('');
                           setNewMemberPassword('');
-                          setNewMemberUpiId('');
                           setAccountDialogOpen(false);
                         })
                       }
@@ -994,7 +1048,6 @@ function BudgetSettlements({
   onSettle: (from: string, to: string, amount: number, onDone?: () => void) => Promise<void> | void;
   onPartial: (from: string, to: string, amount: number, onDone?: () => void) => Promise<void> | void;
   onUndo: (recordId: string) => void;
-  onUpdateUpi?: (memberId: string, upiId: string) => Promise<void> | void;
   settlementHistory: ReturnType<typeof useSplitNestStore.getState>['activityLogs'];
 }) {
   const currentPeriodHistory = settlementHistory.filter((log) => log.action.includes(periodKey));
@@ -1374,29 +1427,20 @@ function BudgetSettlements({
   );
 }
 
-function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awayMemberIds, isAdmin, isSuperAdmin, currentUserId, saving, onAdd, onCreateGroup, onRemove, onToggleRoomAdmin, onToggleAway, onUpdateUpi, onUpdatePassword }: {
+function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awayMemberIds, isAdmin, isSuperAdmin, currentUserId, saving, onAdd, onCreateGroup, onRemove, onToggleRoomAdmin, onToggleAway, onUpdatePassword }: {
   balances: ReturnType<typeof selectBalancesForExpenses>; members: ReturnType<typeof useSplitNestStore.getState>['members'];
   activeMemberIds: string[]; groupAdminIds: string[]; awayMemberIds: string[]; isAdmin: boolean; isSuperAdmin: boolean; currentUserId: string; saving: boolean;
   onAdd: () => void; onCreateGroup: () => void; onRemove: (id: string) => void;
   onToggleRoomAdmin: (memberId: string, isRoomAdmin: boolean) => Promise<void> | void;
   onToggleAway: (memberId: string, away: boolean) => Promise<void> | void;
-  onUpdateUpi: (memberId: string, upiId: string) => Promise<void> | void;
   onUpdatePassword: (memberId: string, password: string) => Promise<void> | void;
 }) {
   const [menuOpenId, setMenuOpenId] = useState<string | null>(null);
-  const [editingUpiMemberId, setEditingUpiMemberId] = useState<string | null>(null);
-  const [upiValue, setUpiValue] = useState('');
   const [editingPwdMemberId, setEditingPwdMemberId] = useState<string | null>(null);
   const [pwdValue, setPwdValue] = useState('');
   const [showPwd, setShowPwd] = useState(false);
   const roomAdmins = members.filter((m) => m.role === 'admin' || groupAdminIds.includes(m.id));
   const activeBalances = balances.filter((balance) => activeMemberIds.includes(balance.memberId));
-
-  const startEditUpi = (memberId: string, currentUpi = '') => {
-    setEditingUpiMemberId(memberId);
-    setUpiValue(currentUpi);
-    setMenuOpenId(null);
-  };
 
   const startEditPassword = (memberId: string) => {
     setEditingPwdMemberId(memberId);
@@ -1422,7 +1466,7 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
       <p className="mb-6 text-inkMuted">
         {roomAdmins.length > 0
           ? `${roomAdmins.map((m) => m.name).join(', ')} ${roomAdmins.length === 1 ? 'has' : 'have'} admin control for this room.`
-          : 'Room admin can manage members, UPI IDs, and settlements.'}{' '}
+          : 'Room admin can manage members and settlements.'}{' '}
         All members can add expenses.
       </p>
       {activeBalances.length === 0 && (
@@ -1463,21 +1507,7 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
                   {receives && <span className="text-positive">Get {currency.format(balance.balance)}</span>}
                   {!owes && !receives && <span className="text-positive">Settled</span>}
                 </p>
-                {member?.upiId ? (
-                  <p className="mt-1 truncate text-xs text-inkMuted">UPI: <span className="font-medium text-ink">{member.upiId}</span></p>
-                ) : isAdmin ? (
-                  <p className="mt-1 text-xs text-inkSubtle">UPI ID not set</p>
-                ) : null}
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {isAdmin && (
-                    <button
-                      type="button"
-                      className="rounded-lg border border-lineStrong px-2.5 py-1 text-xs font-semibold text-brandText transition hover:border-brand hover:bg-brandSoft"
-                      onClick={() => startEditUpi(balance.memberId, member?.upiId ?? '')}
-                    >
-                      {member?.upiId ? 'Edit UPI ID' : 'Set UPI ID'}
-                    </button>
-                  )}
                   {(isAdmin || balance.memberId === currentUserId) && (
                     <button
                       type="button"
@@ -1553,35 +1583,6 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
         <button className="mx-auto mt-6 flex items-center gap-3 rounded-lg border-2 border-lineStrong px-5 py-3 text-[clamp(1.25rem,5.5vw,1.875rem)] font-semibold sm:px-8 sm:py-4" onClick={onAdd}>
           <Plus size={28} /> ADD MEMBER
         </button>
-      )}
-      {editingUpiMemberId && (
-        <Modal title="UPDATE MEMBER UPI ID" onClose={() => { setEditingUpiMemberId(null); setUpiValue(''); }}>
-          <div className="space-y-4">
-            <p className="text-sm text-inkMuted">
-              Member: <span className="font-semibold text-ink">{memberName(members, editingUpiMemberId)}</span>
-            </p>
-            <input
-              type="text"
-              className="my-input w-full"
-              placeholder="e.g. name@okicici or 9876543210@ybl"
-              value={upiValue}
-              onChange={(event) => setUpiValue(event.target.value)}
-              autoFocus
-            />
-            <button
-              type="button"
-              className="my-btn-primary w-full py-3 text-base"
-              disabled={saving}
-              onClick={async () => {
-                await onUpdateUpi(editingUpiMemberId, upiValue.trim());
-                setEditingUpiMemberId(null);
-                setUpiValue('');
-              }}
-            >
-              {saving ? 'Saving...' : 'Save UPI ID'}
-            </button>
-          </div>
-        </Modal>
       )}
       {editingPwdMemberId && (
         <Modal title="CHANGE PASSWORD" onClose={() => { setEditingPwdMemberId(null); setPwdValue(''); setShowPwd(false); }}>
@@ -1813,7 +1814,28 @@ function CategoriesScreen({
   );
 }
 
-function SideDrawer({ notifications, activityLogs, members, theme, onToggleTheme, accent, onSetAccent, onClose }: {
+function SideDrawer({
+  currentUserName,
+  isAdmin,
+  isSuperAdmin,
+  groups,
+  activeGroupId,
+  onGroupChange,
+  notifications,
+  activityLogs,
+  members,
+  theme,
+  onToggleTheme,
+  accent,
+  onSetAccent,
+  onClose
+}: {
+  currentUserName: string;
+  isAdmin: boolean;
+  isSuperAdmin: boolean;
+  groups: ReturnType<typeof useSplitNestStore.getState>['groups'];
+  activeGroupId: string;
+  onGroupChange: (groupId: string) => void;
   notifications: ReturnType<typeof useSplitNestStore.getState>['notifications'];
   activityLogs: ReturnType<typeof useSplitNestStore.getState>['activityLogs'];
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
@@ -1823,72 +1845,162 @@ function SideDrawer({ notifications, activityLogs, members, theme, onToggleTheme
   onSetAccent: (accent: AccentColor) => void;
   onClose: () => void;
 }) {
+  const [feedTab, setFeedTab] = useState<'notifications' | 'activity'>('notifications');
+
   return (
-    <div className="fixed inset-0 z-30 bg-black/45 lg:bg-black/30" onClick={onClose}>
-      <aside className="flex h-full w-[min(88vw,360px)] flex-col overflow-y-auto bg-surface p-5 text-ink shadow-2xl lg:w-96" onClick={(e) => e.stopPropagation()}>
-        <div className="mb-5 flex items-center justify-between">
-          <h2 className="text-3xl font-bold">SplitNest</h2>
-          <button onClick={onClose} aria-label="Close menu"><X size={28} /></button>
-        </div>
-        <section className="mb-6 rounded-xl border border-line bg-surface2/70 p-3.5">
+    <div className="fixed inset-0 z-30 bg-black/50 backdrop-blur-[2px] lg:bg-black/30" onClick={onClose}>
+      <aside
+        className="flex h-full w-[min(86vw,340px)] flex-col bg-surface text-ink shadow-2xl lg:w-96"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="border-b border-line px-4 pb-3.5 pt-4">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-semibold uppercase tracking-wide text-inkMuted">Theme</span>
+            <div className="flex items-center gap-2.5">
+              <div className="grid size-9 place-items-center rounded-xl bg-brand text-base font-bold text-white shadow-sm">
+                S
+              </div>
+              <div>
+                <h2 className="text-lg font-bold leading-tight text-ink">SplitNest</h2>
+                <p className="text-[11px] text-inkMuted">Shared expense manager</p>
+              </div>
+            </div>
             <button
               type="button"
-              onClick={onToggleTheme}
-              className="flex items-center gap-1.5 rounded-lg border border-lineStrong bg-surface px-3 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brandText"
+              onClick={onClose}
+              aria-label="Close menu"
+              className="rounded-xl border border-lineStrong bg-surface2 p-1.5 text-inkMuted transition hover:text-ink"
             >
-              {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-brandText" />}
-              {theme === 'dark' ? 'Switch to Light' : 'Switch to Dark'}
+              <X size={20} />
             </button>
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2 border-t border-line pt-3">
-            <span className="text-xs font-semibold uppercase tracking-wide text-inkMuted">Accent Color</span>
-            <div className="flex items-center gap-2">
-              {ACCENT_OPTIONS.map((opt) => (
-                <button
-                  key={opt.id}
-                  type="button"
-                  title={opt.label}
-                  aria-label={`Accent ${opt.label}`}
-                  onClick={() => onSetAccent(opt.id)}
-                  className={`size-6 rounded-full border-2 transition ${accent === opt.id ? 'scale-110 border-ink' : 'border-transparent opacity-80 hover:opacity-100'}`}
-                  style={{ backgroundColor: opt.swatch }}
-                />
-              ))}
+          {currentUserName && (
+            <div className="mt-3 flex items-center justify-between gap-2 rounded-xl bg-surface2/80 px-3 py-2 text-xs">
+              <span className="truncate text-inkMuted">
+                Signed in as <strong className="font-semibold text-ink">{currentUserName}</strong>
+              </span>
+              {(isSuperAdmin || isAdmin) && (
+                <span className="shrink-0 rounded-md bg-brandSoft px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-brandText">
+                  {isSuperAdmin ? 'Super Admin' : 'Admin'}
+                </span>
+              )}
             </div>
-          </div>
-        </section>
-        <section className="mb-7">
-          <h3 className="mb-3 border-b border-line pb-2 text-xl font-semibold">Notifications</h3>
-          <div className="max-h-48 space-y-3 overflow-y-auto">
-            {notifications.length === 0 && <p className="text-sm text-inkMuted">No notifications yet.</p>}
-            {notifications.slice(0, 8).map((n) => (
-              <div key={n.id} className="rounded-lg border border-line p-3">
-                <p className="font-semibold">{n.title}</p>
-                <p className="text-sm text-inkMuted">{n.body}</p>
+          )}
+        </div>
+
+        {/* Scrollable body */}
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+          {groups.length > 1 && (
+            <section className="rounded-xl border border-line bg-surface2/50 p-3">
+              <p className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-inkMuted">Active Group</p>
+              <select
+                value={activeGroupId}
+                onChange={(e) => onGroupChange(e.target.value)}
+                className="w-full rounded-lg border border-lineStrong bg-surface px-3 py-2 text-xs font-semibold text-ink outline-none focus:border-brand"
+              >
+                {groups.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </section>
+          )}
+
+          {/* Appearance */}
+          <section className="rounded-xl border border-line bg-surface2/50 p-3">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted">Theme</span>
+              <button
+                type="button"
+                onClick={onToggleTheme}
+                className="flex items-center gap-1.5 rounded-lg border border-lineStrong bg-surface px-2.5 py-1.5 text-xs font-semibold text-ink transition hover:border-brand hover:text-brandText"
+              >
+                {theme === 'dark' ? <Sun size={14} className="text-amber-400" /> : <Moon size={14} className="text-brandText" />}
+                {theme === 'dark' ? 'Light Mode' : 'Dark Mode'}
+              </button>
+            </div>
+            <div className="mt-2.5 flex items-center justify-between gap-2 border-t border-line pt-2.5">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-inkMuted">Accent</span>
+              <div className="flex items-center gap-2">
+                {ACCENT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    title={opt.label}
+                    aria-label={`Accent ${opt.label}`}
+                    onClick={() => onSetAccent(opt.id)}
+                    className={`size-5 rounded-full border-2 transition ${accent === opt.id ? 'scale-110 border-ink ring-2 ring-brand/30' : 'border-transparent opacity-80 hover:opacity-100'}`}
+                    style={{ backgroundColor: opt.swatch }}
+                  />
+                ))}
               </div>
-            ))}
-          </div>
-        </section>
-        <section>
-          <h3 className="mb-3 border-b border-line pb-2 text-xl font-semibold">Activity</h3>
-          <div className="max-h-64 space-y-3 overflow-y-auto">
-            {activityLogs.length === 0 && <p className="text-sm text-inkMuted">No activity yet.</p>}
-            {activityLogs.slice(0, 12).map((log) => (
-              <p key={log.id} className="text-sm text-inkMuted">
-                <span className="font-semibold text-ink">{memberName(members, log.userId)}</span> {log.action}
-              </p>
-            ))}
-          </div>
-        </section>
-        <button
-          className="mt-6 flex w-full items-center justify-center gap-2 rounded-lg border-2 border-negative/50 py-3 text-sm font-semibold text-negative"
-          onClick={() => { useSplitNestStore.getState().logout(); onClose(); }}
-        >
-          <LogOut size={18} />
-          Sign out
-        </button>
+            </div>
+          </section>
+
+          {/* Notifications / Activity Segmented Feed */}
+          <section className="flex min-h-0 flex-1 flex-col">
+            <div className="mb-2.5 grid grid-cols-2 gap-1 rounded-xl border border-line bg-surface2/60 p-1">
+              <button
+                type="button"
+                onClick={() => setFeedTab('notifications')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                  feedTab === 'notifications'
+                    ? 'bg-surface text-brandText shadow-sm'
+                    : 'text-inkMuted hover:text-ink'
+                }`}
+              >
+                Notifications {notifications.length > 0 ? `(${Math.min(notifications.length, 15)})` : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setFeedTab('activity')}
+                className={`rounded-lg py-1.5 text-xs font-semibold transition ${
+                  feedTab === 'activity'
+                    ? 'bg-surface text-brandText shadow-sm'
+                    : 'text-inkMuted hover:text-ink'
+                }`}
+              >
+                Activity {activityLogs.length > 0 ? `(${Math.min(activityLogs.length, 20)})` : ''}
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-2 overflow-y-auto pr-0.5">
+              {feedTab === 'notifications' ? (
+                notifications.length === 0 ? (
+                  <p className="py-6 text-center text-xs text-inkMuted">No notifications yet.</p>
+                ) : (
+                  notifications.slice(0, 15).map((n) => (
+                    <div key={n.id} className="rounded-xl border border-line bg-surface2/40 p-2.5">
+                      <p className="text-xs font-semibold text-ink">{n.title}</p>
+                      <p className="mt-0.5 text-xs text-inkMuted">{n.body}</p>
+                    </div>
+                  ))
+                )
+              ) : activityLogs.length === 0 ? (
+                <p className="py-6 text-center text-xs text-inkMuted">No activity yet.</p>
+              ) : (
+                activityLogs.slice(0, 20).map((log) => (
+                  <div key={log.id} className="rounded-xl border border-line bg-surface2/40 px-3 py-2">
+                    <p className="text-xs leading-relaxed text-inkMuted">
+                      <span className="font-semibold text-ink">{memberName(members, log.userId)}</span> {log.action}
+                    </p>
+                  </div>
+                ))
+              )}
+            </div>
+          </section>
+        </div>
+
+        {/* Pinned Footer */}
+        <div className="border-t border-line p-4">
+          <button
+            type="button"
+            className="flex w-full items-center justify-center gap-2 rounded-xl border border-negative/40 bg-negative/5 py-2.5 text-sm font-semibold text-negative transition hover:bg-negative/10"
+            onClick={() => { useSplitNestStore.getState().logout(); onClose(); }}
+          >
+            <LogOut size={16} />
+            Sign out
+          </button>
+        </div>
       </aside>
     </div>
   );
@@ -1948,6 +2060,8 @@ function ReportsScreen({
   periodLabel,
   reportType,
   selectedMemberId,
+  isSuperAdmin,
+  onRestored,
   onPeriodModeChange,
   onReportTypeChange,
   onMemberChange
@@ -1958,11 +2072,70 @@ function ReportsScreen({
   periodLabel: string;
   reportType: 'group' | 'individual';
   selectedMemberId: string;
+  isSuperAdmin: boolean;
+  onRestored: () => Promise<void>;
   onPeriodModeChange: (mode: PeriodMode) => void;
   onReportTypeChange: (type: 'group' | 'individual') => void;
   onMemberChange: (memberId: string) => void;
 }) {
   const [generated, setGenerated] = useState(false);
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupMessage, setBackupMessage] = useState<string | null>(null);
+  const [backupError, setBackupError] = useState<string | null>(null);
+  const restoreInputRef = useRef<HTMLInputElement | null>(null);
+
+  const handleExportBackup = async () => {
+    setBackupBusy(true);
+    setBackupMessage(null);
+    setBackupError(null);
+    try {
+      const backup = await api.exportBackup();
+      const blob = new Blob([JSON.stringify(backup, null, 2)], { type: 'application/json;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = `splitnest-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      anchor.click();
+      URL.revokeObjectURL(url);
+      setBackupMessage(
+        `Backup exported (${backup.data.groups?.length ?? 0} rooms, ${backup.data.members?.length ?? 0} members, ${backup.data.expenses?.length ?? 0} expenses).`
+      );
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : 'Failed to export backup.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
+
+  const handleRestoreFile = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+
+    setBackupMessage(null);
+    setBackupError(null);
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      if (
+        !window.confirm(
+          'Restore from JSON backup? This will replace ALL existing rooms, members, expenses, settlements, and categories with the backup file.'
+        )
+      ) {
+        return;
+      }
+      setBackupBusy(true);
+      const result = await api.restoreBackup(parsed);
+      await onRestored();
+      setBackupMessage(
+        `Restored ${result.counts.groups ?? 0} rooms, ${result.counts.members ?? 0} members, ${result.counts.expenses ?? 0} expenses, and ${result.counts.settlementRecords ?? 0} settlements.`
+      );
+    } catch (error) {
+      setBackupError(error instanceof Error ? error.message : 'Invalid backup file or restore failed.');
+    } finally {
+      setBackupBusy(false);
+    }
+  };
   const reportExpenses = useMemo(
     () =>
       (reportType === 'individual'
@@ -2142,6 +2315,46 @@ function ReportsScreen({
               expense.notes ?? '-'
             ])}
           />
+        </div>
+      )}
+
+      {isSuperAdmin && (
+        <div className="rounded-xl border border-line bg-surface p-5 shadow-card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-wider text-brandText">Super Admin · System Backup</p>
+              <p className="mt-0.5 text-sm text-inkMuted">
+                Export all rooms, members, expenses, settlements, and categories as a single JSON restore point.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={handleExportBackup}
+              className="inline-flex items-center gap-2 rounded-xl border border-brand bg-brandSoft px-4 py-2.5 text-sm font-semibold text-brandText transition hover:opacity-90 disabled:opacity-50"
+            >
+              <Download size={16} /> {backupBusy ? 'Working...' : 'Download JSON Backup'}
+            </button>
+            <button
+              type="button"
+              disabled={backupBusy}
+              onClick={() => restoreInputRef.current?.click()}
+              className="inline-flex items-center gap-2 rounded-xl border border-lineStrong bg-surface2 px-4 py-2.5 text-sm font-semibold text-ink transition hover:border-brand hover:text-brandText disabled:opacity-50"
+            >
+              <Upload size={16} /> Restore JSON Backup
+            </button>
+            <input
+              ref={restoreInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={handleRestoreFile}
+            />
+          </div>
+          {backupMessage && <p className="text-xs font-medium text-positive">{backupMessage}</p>}
+          {backupError && <p className="text-xs font-medium text-negative">{backupError}</p>}
         </div>
       )}
     </section>
