@@ -1,6 +1,7 @@
-import { ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
+import { Calendar, ChevronLeft, ChevronRight, Menu, Moon, RefreshCw, Search, Sun, X } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
 import { currency } from '../lib/utils';
-import type { PeriodMode } from '../lib/period';
+import { anchorFromPickerValue, formatDateKey, formatPeriodLabel, getDefaultAnchor, type PeriodMode } from '../lib/period';
 import type { ThemeMode } from '../lib/theme';
 import { PeriodFilter } from './PeriodFilter';
 
@@ -14,21 +15,39 @@ function SummaryMetric({ label, value }: { label: string; value: number }) {
 }
 
 export function AppHeader({
-  groupName, totalExpense, periodMode, periodLabel, searchOpen, searchTerm, categoryFilter,
+  groupName, totalExpense, periodMode, periodAnchor, periodLabel, searchOpen, searchTerm, categoryFilter,
   periodFilterOpen, activeGroupId, groups, onGroupChange,
-  onPrevPeriod, onNextPeriod, onToggleSearch, onSearchChange, onClearCategoryFilter,
+  onPrevPeriod, onNextPeriod, onSelectPeriodAnchor, onToggleSearch, onSearchChange, onClearCategoryFilter,
   onPeriodModeChange, onTogglePeriodFilter, onClosePeriodFilter,
   onMenu, theme, onToggleTheme, onRefresh, refreshing = false, showGroupSelect = true, apiConnected = false
 }: {
-  groupName: string; totalExpense: number; periodMode: PeriodMode; periodLabel: string;
+  groupName: string; totalExpense: number; periodMode: PeriodMode; periodAnchor: Date; periodLabel: string;
   searchOpen: boolean; searchTerm: string; categoryFilter: string | null; periodFilterOpen: boolean;
   activeGroupId: string; groups: { id: string; name: string }[]; onGroupChange: (id: string) => void;
-  onPrevPeriod: () => void; onNextPeriod: () => void; onToggleSearch: () => void;
+  onPrevPeriod: () => void; onNextPeriod: () => void; onSelectPeriodAnchor: (anchor: Date) => void; onToggleSearch: () => void;
   onSearchChange: (v: string) => void; onClearCategoryFilter: () => void;
   onPeriodModeChange: (mode: PeriodMode) => void; onTogglePeriodFilter: () => void; onClosePeriodFilter: () => void;
   onMenu: () => void; theme: ThemeMode; onToggleTheme: () => void; onRefresh?: () => void; refreshing?: boolean; showGroupSelect?: boolean; apiConnected?: boolean;
 }) {
   const modeLabel = periodMode.charAt(0).toUpperCase() + periodMode.slice(1);
+  const [calendarOpen, setCalendarOpen] = useState(false);
+  const calendarRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!calendarOpen) return;
+    const handleClick = (event: MouseEvent) => {
+      if (calendarRef.current && !calendarRef.current.contains(event.target as Node)) {
+        setCalendarOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClick);
+    return () => document.removeEventListener('mousedown', handleClick);
+  }, [calendarOpen]);
+
+  const pickerValue =
+    periodMode === 'monthly'
+      ? formatDateKey(periodAnchor).slice(0, 7)
+      : formatDateKey(periodAnchor);
 
   return (
     <header className="border-b border-line bg-header px-4 pb-5 pt-5 shadow-card sm:px-6 sm:pb-6 sm:pt-7 lg:rounded-b-2xl lg:border-x lg:px-8">
@@ -115,7 +134,7 @@ export function AppHeader({
         </span>
       </div>
 
-      <div className="mb-6 grid grid-cols-[36px_1fr_36px_36px] items-center gap-1 text-center sm:grid-cols-[44px_1fr_44px_44px] sm:gap-2 lg:max-w-2xl">
+      <div className="mb-6 grid grid-cols-[36px_1fr_36px_36px_36px] items-center gap-1 text-center sm:grid-cols-[44px_1fr_44px_44px_44px] sm:gap-2 lg:max-w-2xl">
         <button className="rounded-lg p-1 text-inkMuted transition hover:bg-surface2 hover:text-ink" onClick={onPrevPeriod} aria-label="Previous period">
           <ChevronLeft className="mx-auto" size={26} />
         </button>
@@ -123,6 +142,63 @@ export function AppHeader({
         <button className="rounded-lg p-1 text-inkMuted transition hover:bg-surface2 hover:text-ink" onClick={onNextPeriod} aria-label="Next period">
           <ChevronRight className="mx-auto" size={26} />
         </button>
+        <div className="relative" ref={calendarRef}>
+          <button
+            type="button"
+            onClick={() => setCalendarOpen((open) => !open)}
+            aria-label="Jump to date or period"
+            title={
+              periodMode === 'daily'
+                ? 'Choose date'
+                : periodMode === 'weekly'
+                  ? 'Choose week range'
+                  : 'Choose month'
+            }
+            className={`grid place-items-center rounded-lg p-1.5 text-inkMuted transition hover:bg-surface2 hover:text-ink ${
+              calendarOpen ? 'bg-brandSoft text-brandText' : ''
+            }`}
+          >
+            <Calendar size={21} />
+          </button>
+          {calendarOpen && (
+            <div className="absolute right-0 top-full z-20 mt-2 w-64 space-y-3 rounded-xl border border-lineStrong bg-surface p-3.5 text-left shadow-xl">
+              <p className="text-xs font-bold uppercase tracking-wide text-inkMuted">
+                {periodMode === 'daily'
+                  ? 'Choose Date'
+                  : periodMode === 'weekly'
+                    ? 'Choose Any Day in Week'
+                    : 'Choose Month'}
+              </p>
+              <input
+                type={periodMode === 'monthly' ? 'month' : 'date'}
+                value={pickerValue}
+                onChange={(event) => {
+                  const next = anchorFromPickerValue(periodMode, event.target.value);
+                  if (next) {
+                    onSelectPeriodAnchor(next);
+                    setCalendarOpen(false);
+                  }
+                }}
+                className="my-input min-h-10 w-full px-3 py-1.5 text-sm"
+              />
+              {periodMode === 'weekly' && (
+                <p className="text-[11px] text-inkMuted">
+                  Active week: <span className="font-semibold text-ink">{formatPeriodLabel('weekly', periodAnchor)}</span>
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectPeriodAnchor(getDefaultAnchor(periodMode));
+                  setCalendarOpen(false);
+                }}
+                className="my-btn w-full py-1.5 text-xs"
+              >
+                {periodMode === 'daily' ? 'Jump to Today' : periodMode === 'weekly' ? 'Jump to This Week' : 'Jump to This Month'}
+              </button>
+            </div>
+          )}
+        </div>
         <PeriodFilter
           mode={periodMode}
           onChange={onPeriodModeChange}

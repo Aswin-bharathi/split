@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, Copy, Pencil, Trash2, Utensils } from 'lucide-react';
+import { ChevronDown, ChevronUp, Pencil, Trash2, Utensils } from 'lucide-react';
 import { useState } from 'react';
 import type { Expense, Member } from '../lib/types';
 import { currency, formatPayerSummary, formatShareCurrency, memberName } from '../lib/utils';
@@ -9,7 +9,6 @@ type ExpenseTimelineProps = {
   canManage: boolean;
   shareForMemberId?: string;
   onDelete: (expense: Expense) => void;
-  onDuplicate: (id: string) => void;
   onEdit: (expense: Expense) => void;
 };
 
@@ -20,7 +19,7 @@ const dayLabel = (date: string) =>
     weekday: 'long'
   });
 
-export function ExpenseTimeline({ expenses, members, canManage, shareForMemberId, onDelete, onDuplicate, onEdit }: ExpenseTimelineProps) {
+export function ExpenseTimeline({ expenses, members, canManage, shareForMemberId, onDelete, onEdit }: ExpenseTimelineProps) {
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
   const grouped = expenses.reduce<Record<string, Expense[]>>((acc, expense) => {
     const label = dayLabel(expense.date);
@@ -112,9 +111,6 @@ export function ExpenseTimeline({ expenses, members, canManage, shareForMemberId
                           <>
                             <button className="expense-action-btn" title="Edit" onClick={() => onEdit(expense)}>
                               <Pencil size={13} />
-                            </button>
-                            <button className="expense-action-btn" title="Duplicate" onClick={() => onDuplicate(expense.id)}>
-                              <Copy size={13} />
                             </button>
                             <button className="expense-action-btn text-negative hover:border-negative/50" title="Delete" onClick={() => onDelete(expense)}>
                               <Trash2 size={13} />

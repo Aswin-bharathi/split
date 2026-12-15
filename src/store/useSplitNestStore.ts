@@ -1,3 +1,4 @@
+import { isDateInPeriod } from '../lib/period';
 import { create } from 'zustand';
 import { api } from '../lib/api';
 import type { AuthMember } from '../lib/api';
@@ -439,11 +440,13 @@ export const selectSettlementsForExpenses = (state: SplitNestState, expenses: Ex
   return simplifyDebts(selectOutstandingBalancesForExpenses(state, expenses, periodKey));
 };
 
-export const selectRelationshipSettlementsForExpenses = (state: SplitNestState, expenses: Expense[], periodKey?: string) =>
-  applySettlementRecordsToRelationships(
-    calculateRelationshipSettlements(expenses),
-    getRelevantSettlementRecords(state, periodKey)
+export const selectRelationshipSettlementsForExpenses = (state: SplitNestState, expenses: Expense[], periodKey?: string) => {
+  const { effectiveExpenses, relevantRecords } = getEffectivePeriodScope(state, expenses, periodKey);
+  return applySettlementRecordsToRelationships(
+    calculateRelationshipSettlements(effectiveExpenses),
+    relevantRecords
   );
+};
 
 export const selectBalancesForExpenses = (expenses: Expense[], memberIds: string[]) =>
   calculateBalances(expenses, memberIds);
@@ -451,8 +454,20 @@ export const selectBalancesForExpenses = (expenses: Expense[], memberIds: string
 export const selectOutstandingBalancesForExpenses = (state: SplitNestState, expenses: Expense[], periodKey?: string) => {
   const group = selectActiveGroup(state);
   if (!group) return [];
-  const balances = calculateBalances(expenses, group.members);
-  return applySettlementRecordsToBalances(balances, getRelevantSettlementRecords(state, periodKey));
+  const baseBalances = calculateBalances(expenses, group.members);
+  const { effectiveExpenses, relevantRecords } = getEffectivePeriodScope(state, expenses, periodKey);
+  if (effectiveExpenses === expenses) {
+    return applySettlementRecordsToBalances(baseBalances, relevantRecords);
+  }
+  const adjustedBalances = applySettlementRecordsToBalances(
+    calculateBalances(effectiveExpenses, group.members),
+    relevantRecords
+  );
+  const adjustedByMember = new Map(adjustedBalances.map((b) => [b.memberId, b.balance]));
+  return baseBalances.map((b) => ({
+    ...b,
+    balance: adjustedByMember.get(b.memberId) ?? b.balance
+  }));
 };
 
 export const selectAllTimeUnsettled = (state: SplitNestState) => {
@@ -466,19 +481,61 @@ export const selectAllTimeUnsettled = (state: SplitNestState) => {
 };
 
 const parsePeriodKey = (periodKey: string) => {
-  const [, start, end] = periodKey.split(':');
+  const [mode, start, end] = periodKey.split(':');
   if (!start || !end) return null;
   return {
+    mode,
     start: new Date(`${start}T00:00:00`),
     end: new Date(`${end}T23:59:59`)
   };
 };
 
-const isSettlementRecordInPeriod = (recordPeriodKey: string, selectedPeriodKey: string) => {
+export const isSettlementRecordInPeriod = (recordPeriodKey: string, selectedPeriodKey: string) => {
   const record = parsePeriodKey(recordPeriodKey);
   const selected = parsePeriodKey(selectedPeriodKey);
   if (!record || !selected) return recordPeriodKey === selectedPeriodKey;
+  if (selected.mode === 'monthly') {
+    return record.start <= selected.end && record.end >= selected.start;
+  }
   return record.start >= selected.start && record.end <= selected.end;
+};
+
+const getEffectivePeriodScope = (state: SplitNestState, expenses: Expense[], periodKey?: string) => {
+  const relevantRecords = getRelevantSettlementRecords(state, periodKey);
+  if (!periodKey) {
+    return { effectiveExpenses: expenses, relevantRecords };
+  }
+  const selected = parsePeriodKey(periodKey);
+  if (!selected || selected.mode !== 'monthly') {
+    return { effectiveExpenses: expenses, relevantRecords };
+  }
+
+  // Include out-of-month expenses from cross-month settled weeks so weekly settlements net out accurately in Monthly view.
+  const crossMonthRanges = relevantRecords
+    .map((record) => parsePeriodKey(record.periodKey))
+    .filter((range): range is NonNullable<typeof range> =>
+      Boolean(range && (range.start < selected.start || range.end > selected.end))
+    );
+
+  if (crossMonthRanges.length === 0) {
+    return { effectiveExpenses: expenses, relevantRecords };
+  }
+
+  const includedIds = new Set(expenses.map((expense) => expense.id));
+  const extraExpenses = selectGroupExpenses(state).filter(
+    (expense) =>
+      !includedIds.has(expense.id) &&
+      crossMonthRanges.some((range) => isDateInPeriod(expense.date, range.start, range.end))
+  );
+
+  if (extraExpenses.length === 0) {
+    return { effectiveExpenses: expenses, relevantRecords };
+  }
+
+  return {
+    effectiveExpenses: [...expenses, ...extraExpenses],
+    relevantRecords
+  };
 };
 
 const getRelevantSettlementRecords = (state: SplitNestState, periodKey?: string) =>

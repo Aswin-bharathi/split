@@ -111,3 +111,14 @@ export const isDateInPeriod = (dateStr: string, start: Date, end: Date) => {
   const expenseDate = new Date(`${dateStr}T12:00:00`);
   return expenseDate >= start && expenseDate <= end;
 };
+
+export const anchorFromPickerValue = (mode: PeriodMode, value: string): Date | null => {
+  if (!value) return null;
+  if (mode === 'monthly') {
+    const parsed = new Date(`${value}-01T00:00:00`);
+    return Number.isNaN(parsed.getTime()) ? null : startOfMonth(parsed);
+  }
+  const parsed = new Date(`${value}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return null;
+  return mode === 'daily' ? startOfDay(parsed) : startOfWeek(parsed);
+};

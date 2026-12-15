@@ -49,6 +49,7 @@ import {
 } from './lib/period';
 import {
   isAdmin,
+  isSettlementRecordInPeriod,
   isSuperAdmin,
   selectActiveGroup,
   selectAllTimeUnsettled,
@@ -113,6 +114,13 @@ export default function App() {
   const [settlementMode, setSettlementMode] = useState<SettlementMode>('simplified');
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [confirmDialog, setConfirmDialog] = useState<{
+    title: string;
+    message: string;
+    confirmLabel: string;
+    tone?: 'danger' | 'primary';
+    onConfirm: () => Promise<void> | void;
+  } | null>(null);
 
   useEffect(() => {
     void state.checkAuth();
@@ -256,13 +264,20 @@ export default function App() {
   };
 
   const handleDeleteWithUndo = (expense: Expense) =>
-    runAction(async () => {
-      await state.deleteExpense(expense.id);
-      setUndoDeletedExpense(expense);
-      if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
-      undoTimerRef.current = window.setTimeout(() => {
-        setUndoDeletedExpense(null);
-      }, 5000);
+    setConfirmDialog({
+      title: 'Delete Expense?',
+      message: `Delete "${expense.title || expense.category}" (${currency.format(expense.amount)})?`,
+      confirmLabel: 'Delete',
+      tone: 'danger',
+      onConfirm: () =>
+        runAction(async () => {
+          await state.deleteExpense(expense.id);
+          setUndoDeletedExpense(expense);
+          if (undoTimerRef.current) window.clearTimeout(undoTimerRef.current);
+          undoTimerRef.current = window.setTimeout(() => {
+            setUndoDeletedExpense(null);
+          }, 5000);
+        })
     });
 
   const handleUndoDelete = () =>
@@ -343,7 +358,7 @@ export default function App() {
   return (
     <div className="min-h-screen bg-canvas text-ink lg:flex">
       {/* Desktop sidebar */}
-      <aside className="hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-line lg:bg-surface">
+      <aside className="app-sidebar hidden lg:sticky lg:top-0 lg:flex lg:h-screen lg:w-72 lg:shrink-0 lg:flex-col lg:overflow-y-auto lg:border-r lg:border-line lg:bg-surface">
         <div className="border-b border-line px-6 py-7">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -475,6 +490,7 @@ export default function App() {
                 groupName={group?.name ?? 'Group'}
                 totalExpense={totalExpense}
                 periodMode={periodMode}
+                periodAnchor={periodAnchor}
                 periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
                 searchOpen={searchOpen}
                 searchTerm={searchTerm}
@@ -485,6 +501,7 @@ export default function App() {
                 onGroupChange={state.setActiveGroup}
                 onPrevPeriod={() => setPeriodAnchor((current) => shiftPeriod(periodMode, current, -1))}
                 onNextPeriod={() => setPeriodAnchor((current) => shiftPeriod(periodMode, current, 1))}
+                onSelectPeriodAnchor={setPeriodAnchor}
                 onToggleSearch={() => setSearchOpen((open) => !open)}
                 onSearchChange={setSearchTerm}
                 onClearCategoryFilter={() => setCategoryFilter(null)}
@@ -549,7 +566,6 @@ export default function App() {
                       canManage={Boolean(state.currentUser) && !isPeriodLocked}
                       shareForMemberId={ownerFilter === 'my_share' ? state.currentUser?.id : undefined}
                       onDelete={handleDeleteWithUndo}
-                      onDuplicate={(id) => runAction(() => state.duplicateExpense(id))}
                       onEdit={openEntry}
                     />
                   </div>
@@ -605,13 +621,57 @@ export default function App() {
                     currentUserId={state.currentUser?.id ?? ''}
                     isAdmin={userIsAdmin}
                     isPeriodLocked={isPeriodLocked}
-                    settlementRecords={state.settlementRecords.filter((record) => record.groupId === (group?.id ?? '') && record.periodKey === periodKey)}
+                    settlementRecords={state.settlementRecords.filter(
+                      (record) => record.groupId === (group?.id ?? '') && isSettlementRecordInPeriod(record.periodKey, periodKey)
+                    )}
                     settlementHistory={groupActivityLogs.filter((log) => log.entity === 'settlement')}
                     onSettlementModeChange={setSettlementMode}
-                    onToggleLock={() => runAction(() => state.toggleGroupLock(periodKey, !isPeriodLocked))}
-                    onPartial={(from, to, amount) => runAction(() => state.markSettlementPartial(from, to, amount, periodKey))}
-                    onSettle={(from, to, amount) => runAction(() => state.markSettlementSettled(from, to, amount, periodKey))}
-                    onUndo={(recordId) => runAction(() => state.undoSettlement(recordId))}
+                    onToggleLock={() =>
+                      setConfirmDialog({
+                        title: isPeriodLocked ? 'Unlock Period?' : 'Lock Period?',
+                        message: isPeriodLocked
+                          ? 'Members will be able to add, edit, and delete expenses in this period again.'
+                          : 'Locking prevents members from adding, editing, deleting expenses, or modifying settlements in this period.',
+                        confirmLabel: isPeriodLocked ? 'Unlock' : 'Lock',
+                        tone: isPeriodLocked ? 'primary' : 'danger',
+                        onConfirm: () => runAction(() => state.toggleGroupLock(periodKey, !isPeriodLocked))
+                      })
+                    }
+                    onPartial={(from, to, amount, onDone) =>
+                      setConfirmDialog({
+                        title: 'Confirm Partial Payment',
+                        message: `Record partial payment of ${currency.format(amount)} from ${memberName(state.members, from)} to ${memberName(state.members, to)}?`,
+                        confirmLabel: 'Record Payment',
+                        tone: 'primary',
+                        onConfirm: () =>
+                          runAction(async () => {
+                            await state.markSettlementPartial(from, to, amount, periodKey);
+                            onDone?.();
+                          })
+                      })
+                    }
+                    onSettle={(from, to, amount, onDone) =>
+                      setConfirmDialog({
+                        title: 'Confirm Settlement',
+                        message: `Mark ${currency.format(amount)} from ${memberName(state.members, from)} to ${memberName(state.members, to)} as settled?`,
+                        confirmLabel: 'Mark Settled',
+                        tone: 'primary',
+                        onConfirm: () =>
+                          runAction(async () => {
+                            await state.markSettlementSettled(from, to, amount, periodKey);
+                            onDone?.();
+                          })
+                      })
+                    }
+                    onUndo={(recordId) =>
+                      setConfirmDialog({
+                        title: 'Undo Settlement?',
+                        message: 'Remove this recorded settlement? Balances will revert to pending.',
+                        confirmLabel: 'Undo Settlement',
+                        tone: 'danger',
+                        onConfirm: () => runAction(() => state.undoSettlement(recordId))
+                      })
+                    }
                     onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
                   />
                 )}
@@ -629,7 +689,15 @@ export default function App() {
                     saving={saving}
                     onAdd={() => setAccountDialogOpen(true)}
                     onCreateGroup={() => setGroupDialogOpen(true)}
-                    onRemove={(id) => runAction(() => state.removeMember(id))}
+                    onRemove={(id) =>
+                      setConfirmDialog({
+                        title: 'Remove Member?',
+                        message: `Remove ${memberName(state.members, id)} from this room?`,
+                        confirmLabel: 'Remove',
+                        tone: 'danger',
+                        onConfirm: () => runAction(() => state.removeMember(id))
+                      })
+                    }
                     onToggleRoomAdmin={(memberId, isRoomAdmin) => runAction(() => state.toggleGroupAdmin(memberId, isRoomAdmin))}
                     onToggleAway={(memberId, away) => runAction(() => state.toggleMemberAway(memberId, away))}
                     onUpdateUpi={(memberId, upiId) => runAction(() => state.updateMemberUpi(memberId, upiId))}
@@ -655,7 +723,15 @@ export default function App() {
                     }
                     onCategoryClick={filterByCategory}
                     onUpdateCategory={(oldName, newName) => runAction(() => state.updateCategory(oldName, newName))}
-                    onDeleteCategory={(name) => runAction(() => state.deleteCategory(name))}
+                    onDeleteCategory={(name) =>
+                      setConfirmDialog({
+                        title: 'Delete Category?',
+                        message: `Delete category "${name}"?`,
+                        confirmLabel: 'Delete',
+                        tone: 'danger',
+                        onConfirm: () => runAction(() => state.deleteCategory(name))
+                      })
+                    }
                     saving={saving}
                     onAddExpense={() => openEntry()}
                   />
@@ -787,6 +863,38 @@ export default function App() {
                   </div>
                 </Modal>
               )}
+
+              {confirmDialog && (
+                <Modal title={confirmDialog.title} onClose={() => !saving && setConfirmDialog(null)}>
+                  <div className="space-y-5">
+                    <p className="text-sm leading-relaxed text-inkMuted">{confirmDialog.message}</p>
+                    <div className="flex items-center justify-end gap-2.5">
+                      <button
+                        type="button"
+                        disabled={saving}
+                        className="my-btn flex-1 py-2.5 text-sm"
+                        onClick={() => setConfirmDialog(null)}
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={saving}
+                        className={`flex-1 rounded-xl px-4 py-2.5 text-sm font-semibold text-white shadow-card transition hover:opacity-90 disabled:opacity-50 ${
+                          confirmDialog.tone === 'danger' ? 'bg-negative' : 'bg-brand'
+                        }`}
+                        onClick={async () => {
+                          const action = confirmDialog.onConfirm;
+                          setConfirmDialog(null);
+                          await action();
+                        }}
+                      >
+                        {confirmDialog.confirmLabel}
+                      </button>
+                    </div>
+                  </div>
+                </Modal>
+              )}
             </>
           )}
         </main>
@@ -883,7 +991,8 @@ function BudgetSettlements({
   settlementMode: SettlementMode; onSettlementModeChange: (mode: SettlementMode) => void;
   settlementRecords: ReturnType<typeof useSplitNestStore.getState>['settlementRecords'];
   onToggleLock: () => Promise<void> | void;
-  onSettle: (from: string, to: string, amount: number) => Promise<void> | void; onPartial: (from: string, to: string, amount: number) => Promise<void> | void;
+  onSettle: (from: string, to: string, amount: number, onDone?: () => void) => Promise<void> | void;
+  onPartial: (from: string, to: string, amount: number, onDone?: () => void) => Promise<void> | void;
   onUndo: (recordId: string) => void;
   onUpdateUpi?: (memberId: string, upiId: string) => Promise<void> | void;
   settlementHistory: ReturnType<typeof useSplitNestStore.getState>['activityLogs'];
@@ -953,11 +1062,10 @@ function BudgetSettlements({
     const parsed = Math.round(Number(partialInput) * 100) / 100;
     if (!Number.isFinite(parsed) || parsed <= 0 || parsed > fullAmount) return;
     if (parsed < fullAmount) {
-      await onPartial(from, to, parsed);
+      await onPartial(from, to, parsed, closePartial);
     } else {
-      await onSettle(from, to, parsed);
+      await onSettle(from, to, parsed, closePartial);
     }
-    closePartial();
   };
 
   return (
