@@ -216,11 +216,30 @@ export const useSplitNestStore = create<SplitNestState>((set, get) => ({
   },
   toggleMemberAway: async (memberId, away) => {
     const state = get();
-    const { group, log } = await api.toggleMemberAway(state.activeGroupId, memberId, away);
+    const targetGroupId = state.activeGroupId;
+    const prevGroups = state.groups;
+
     set((s) => ({
-      groups: s.groups.map((item) => (item.id === group.id ? group : item)),
-      activityLogs: [log, ...s.activityLogs]
+      groups: s.groups.map((item) => {
+        if (item.id !== targetGroupId) return item;
+        const currentAway = item.awayMemberIds ?? [];
+        const nextAway = away
+          ? Array.from(new Set([...currentAway, memberId]))
+          : currentAway.filter((id) => id !== memberId);
+        return { ...item, awayMemberIds: nextAway };
+      })
     }));
+
+    try {
+      const { group, log } = await api.toggleMemberAway(targetGroupId, memberId, away);
+      set((s) => ({
+        groups: s.groups.map((item) => (item.id === group.id ? group : item)),
+        activityLogs: [log, ...s.activityLogs]
+      }));
+    } catch (error) {
+      set({ groups: prevGroups });
+      throw error;
+    }
   },
   clearError: () => set({ error: null }),
 

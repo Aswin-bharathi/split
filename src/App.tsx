@@ -773,7 +773,18 @@ export default function App() {
                       })
                     }
                     onToggleRoomAdmin={(memberId, isRoomAdmin) => runAction(() => state.toggleGroupAdmin(memberId, isRoomAdmin))}
-                    onToggleAway={(memberId, away) => runAction(() => state.toggleMemberAway(memberId, away))}
+                    onToggleAway={(memberId, away) => {
+                      const name = memberName(state.members, memberId);
+                      setConfirmDialog({
+                        title: away ? 'Mark Member Away?' : 'Mark Member Back?',
+                        message: away
+                          ? `Mark ${name} as Away? New expenses will automatically exclude them until marked back.`
+                          : `Mark ${name} as Back? They will be included in new expenses again.`,
+                        confirmLabel: away ? 'Mark Away' : 'Mark Back',
+                        tone: 'primary',
+                        onConfirm: () => runAction(() => state.toggleMemberAway(memberId, away))
+                      });
+                    }}
                     onUpdatePassword={(memberId, password) => runAction(() => state.updateMemberPassword(memberId, password))}
                   />
                 )}
@@ -1546,15 +1557,28 @@ function AccountsScreen({ balances, members, activeMemberIds, groupAdminIds, awa
                   {isAdmin && (
                     <button
                       type="button"
+                      role="switch"
+                      aria-checked={isAway}
                       disabled={saving}
-                      className={`rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
+                      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-xs font-semibold transition ${
                         isAway
                           ? 'border-amber-500/50 bg-amber-500/15 text-amber-300'
                           : 'border-lineStrong text-inkMuted hover:border-brand hover:text-ink'
                       }`}
                       onClick={() => onToggleAway(balance.memberId, !isAway)}
                     >
-                      {isAway ? 'Mark Back' : 'Mark Away'}
+                      <span>{isAway ? 'Away' : 'Mark Away'}</span>
+                      <span
+                        className={`relative inline-flex h-4 w-7 shrink-0 items-center rounded-full transition-colors ${
+                          isAway ? 'bg-amber-500' : 'bg-lineStrong'
+                        }`}
+                      >
+                        <span
+                          className={`inline-block size-3 rounded-full bg-white shadow transition-transform ${
+                            isAway ? 'translate-x-3.5' : 'translate-x-0.5'
+                          }`}
+                        />
+                      </span>
                     </button>
                   )}
                   {isSuperAdmin && !isMemberSuperAdmin && (
