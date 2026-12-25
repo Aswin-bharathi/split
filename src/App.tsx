@@ -48,7 +48,9 @@ import {
   getPeriodRange,
   isDateInPeriod,
   shiftPeriod,
-  type PeriodMode
+  shiftYearlyRange,
+  type PeriodMode,
+  type YearlyRange
 } from './lib/period';
 import {
   isAdmin,
@@ -63,7 +65,7 @@ import {
   selectSettlementsForExpenses,
   useSplitNestStore
 } from './store/useSplitNestStore';
-import type { Category, Expense } from './lib/types';
+import type { Balance, Category, Expense, Settlement, SettlementRecord } from './lib/types';
 
 type Tab = 'records' | 'analysis' | 'budgets' | 'accounts' | 'categories' | 'reports';
 type SettlementMode = 'relationship' | 'simplified';
@@ -91,6 +93,7 @@ export default function App() {
   const [showEntry, setShowEntry] = useState(false);
   const [periodMode, setPeriodMode] = useState<PeriodMode>('weekly');
   const [periodAnchor, setPeriodAnchor] = useState(() => getDefaultAnchor('weekly'));
+  const [yearlyRange, setYearlyRange] = useState<YearlyRange | null>(null);
   const [periodFilterOpen, setPeriodFilterOpen] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -140,8 +143,8 @@ export default function App() {
   }, []);
 
   const { start: periodStart, end: periodEnd } = useMemo(
-    () => getPeriodRange(periodMode, periodAnchor),
-    [periodMode, periodAnchor]
+    () => getPeriodRange(periodMode, periodAnchor, yearlyRange),
+    [periodMode, periodAnchor, yearlyRange]
   );
   const periodKey = useMemo(
     () => getPeriodKey(periodMode, periodStart, periodEnd),
@@ -157,11 +160,12 @@ export default function App() {
 
   const prevPeriodTotal = useMemo(() => {
     const prevAnchor = shiftPeriod(periodMode, periodAnchor, -1);
-    const { start, end } = getPeriodRange(periodMode, prevAnchor);
+    const prevYearlyRange = periodMode === 'yearly' && yearlyRange ? shiftYearlyRange(yearlyRange, -1) : null;
+    const { start, end } = getPeriodRange(periodMode, prevAnchor, prevYearlyRange);
     return expenses
       .filter((expense) => isDateInPeriod(expense.date, start, end))
       .reduce((sum, e) => sum + e.amount, 0);
-  }, [expenses, periodMode, periodAnchor]);
+  }, [expenses, periodMode, periodAnchor, yearlyRange]);
 
   const personalMonthlyCost = useMemo(() => {
     const monthPrefix = new Date().toISOString().slice(0, 7);
@@ -319,6 +323,7 @@ export default function App() {
   const changePeriodMode = (mode: PeriodMode) => {
     setPeriodMode(mode);
     setPeriodAnchor(getDefaultAnchor(mode));
+    setYearlyRange(null);
   };
 
   const filterByCategory = (category: string) => {
@@ -499,7 +504,8 @@ export default function App() {
                 totalExpense={totalExpense}
                 periodMode={periodMode}
                 periodAnchor={periodAnchor}
-                periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
+                yearlyRange={yearlyRange}
+                periodLabel={formatPeriodLabel(periodMode, periodAnchor, yearlyRange)}
                 searchOpen={searchOpen}
                 searchTerm={searchTerm}
                 categoryFilter={categoryFilter}
@@ -507,9 +513,22 @@ export default function App() {
                 activeGroupId={group?.id ?? ''}
                 groups={state.groups}
                 onGroupChange={state.setActiveGroup}
-                onPrevPeriod={() => setPeriodAnchor((current) => shiftPeriod(periodMode, current, -1))}
-                onNextPeriod={() => setPeriodAnchor((current) => shiftPeriod(periodMode, current, 1))}
+                onPrevPeriod={() => {
+                  if (periodMode === 'yearly' && yearlyRange) {
+                    setYearlyRange((current) => (current ? shiftYearlyRange(current, -1) : null));
+                  } else {
+                    setPeriodAnchor((current) => shiftPeriod(periodMode, current, -1));
+                  }
+                }}
+                onNextPeriod={() => {
+                  if (periodMode === 'yearly' && yearlyRange) {
+                    setYearlyRange((current) => (current ? shiftYearlyRange(current, 1) : null));
+                  } else {
+                    setPeriodAnchor((current) => shiftPeriod(periodMode, current, 1));
+                  }
+                }}
                 onSelectPeriodAnchor={setPeriodAnchor}
+                onSelectYearlyRange={setYearlyRange}
                 onToggleSearch={() => setSearchOpen((open) => !open)}
                 onSearchChange={setSearchTerm}
                 onClearCategoryFilter={() => setCategoryFilter(null)}
@@ -552,8 +571,8 @@ export default function App() {
                       {prevPeriodTotal > 0 && (
                         <span className="rounded-lg border border-line bg-surface px-2.5 py-1 text-xs text-inkMuted">
                           {totalExpense <= prevPeriodTotal
-                            ? `${currency.format(prevPeriodTotal - totalExpense)} less than prev ${periodMode.replace('ly', '')}`
-                            : `${currency.format(totalExpense - prevPeriodTotal)} more than prev ${periodMode.replace('ly', '')}`}
+                            ? `${currency.format(prevPeriodTotal - totalExpense)} less than prev ${periodMode === 'yearly' && yearlyRange ? 'range' : periodMode.replace('ly', '')}`
+                            : `${currency.format(totalExpense - prevPeriodTotal)} more than prev ${periodMode === 'yearly' && yearlyRange ? 'range' : periodMode.replace('ly', '')}`}
                         </span>
                       )}
                     </div>
@@ -641,7 +660,7 @@ export default function App() {
                   ) : (
                     <div className="space-y-7 lg:grid lg:grid-cols-2 lg:gap-8 lg:space-y-0">
                       <Suspense fallback={<p className="rounded-lg border-2 border-line p-5 text-center text-xl text-inkMuted">Loading analysis...</p>}>
-                        <Analytics expenses={periodExpenses} members={state.members} balances={balances} />
+                        <Analytics expenses={periodExpenses} members={state.members} balances={balances} periodMode={periodMode} />
                       </Suspense>
                       <div className="space-y-6">
                         <div className="rounded-2xl border border-line bg-surface p-4 shadow-card">
@@ -669,7 +688,7 @@ export default function App() {
                     members={state.members}
                     totalExpense={totalExpense}
                     periodMode={periodMode}
-                    periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
+                    periodLabel={formatPeriodLabel(periodMode, periodAnchor, yearlyRange)}
                     periodKey={periodKey}
                     settlementMode={settlementMode}
                     budgetLimit={budgetLimit}
@@ -795,8 +814,15 @@ export default function App() {
                   <ReportsScreen
                     expenses={periodExpenses}
                     members={activeMembers}
+                    balances={balances}
+                    settlements={settlements}
+                    settlementRecords={state.settlementRecords.filter((record) =>
+                      isSettlementRecordInPeriod(record.periodKey, periodKey)
+                    )}
                     periodMode={periodMode}
-                    periodLabel={formatPeriodLabel(periodMode, periodAnchor)}
+                    periodStart={periodStart}
+                    periodEnd={periodEnd}
+                    periodLabel={formatPeriodLabel(periodMode, periodAnchor, yearlyRange)}
                     reportType={reportType}
                     selectedMemberId={reportMemberId}
                     isSuperAdmin={userIsSuperAdmin}
@@ -2056,7 +2082,12 @@ function CategoryList({ title, items, totals, onItemClick }: {
 function ReportsScreen({
   expenses,
   members,
+  balances,
+  settlements,
+  settlementRecords,
   periodMode,
+  periodStart,
+  periodEnd,
   periodLabel,
   reportType,
   selectedMemberId,
@@ -2068,7 +2099,12 @@ function ReportsScreen({
 }: {
   expenses: Expense[];
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
+  balances: Balance[];
+  settlements: Settlement[];
+  settlementRecords: SettlementRecord[];
   periodMode: PeriodMode;
+  periodStart: Date;
+  periodEnd: Date;
   periodLabel: string;
   reportType: 'group' | 'individual';
   selectedMemberId: string;
@@ -2079,6 +2115,9 @@ function ReportsScreen({
   onMemberChange: (memberId: string) => void;
 }) {
   const [generated, setGenerated] = useState(false);
+  const [includeDetails, setIncludeDetails] = useState(true);
+  const [reportCategory, setReportCategory] = useState<string>('all');
+  const [copiedSummary, setCopiedSummary] = useState(false);
   const [backupBusy, setBackupBusy] = useState(false);
   const [backupMessage, setBackupMessage] = useState<string | null>(null);
   const [backupError, setBackupError] = useState<string | null>(null);
@@ -2136,61 +2175,328 @@ function ReportsScreen({
       setBackupBusy(false);
     }
   };
+  const getMemberShareAmount = (expense: Expense, memberId: string) =>
+    expense.participants.find((p) => p.memberId === memberId)?.share ?? 0;
+
+  const formatParticipantsLabel = (expense: Expense) => {
+    const included = expense.participants.filter((p) => p.share > 0);
+    if (members.length > 0 && included.length >= members.length) {
+      return `All (${members.length})`;
+    }
+    if (included.length <= 2) {
+      return included.map((p) => memberName(members, p.memberId).split(' ')[0]).join(', ') || '-';
+    }
+    return `${included.length}/${members.length}`;
+  };
+
+  const availableCategories = useMemo(
+    () => Array.from(new Set(expenses.map((e) => e.category))).sort((a, b) => a.localeCompare(b)),
+    [expenses]
+  );
+
   const reportExpenses = useMemo(
     () =>
       (reportType === 'individual'
-        ? expenses.filter((expense) => getMemberPaidAmount(expense, selectedMemberId) > 0)
+        ? expenses.filter(
+            (expense) =>
+              getMemberPaidAmount(expense, selectedMemberId) > 0 ||
+              getMemberShareAmount(expense, selectedMemberId) > 0
+          )
         : expenses
-      ).sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
-    [expenses, reportType, selectedMemberId]
+      )
+        .filter((expense) => (reportCategory === 'all' ? true : expense.category === reportCategory))
+        .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime()),
+    [expenses, reportType, selectedMemberId, reportCategory]
   );
+
   const total = reportExpenses.reduce((sum, expense) => sum + expense.amount, 0);
+  const elapsedDays = useMemo(() => {
+    const now = Date.now();
+    const startMs = periodStart.getTime();
+    const endMs = periodEnd.getTime();
+    const effectiveEnd = now >= startMs && now <= endMs ? now : endMs;
+    return Math.max(1, Math.floor((effectiveEnd - startMs) / 86400000) + 1);
+  }, [periodStart, periodEnd]);
+
+  const individualStats = useMemo(() => {
+    const totalPaid = reportExpenses.reduce((sum, e) => sum + getMemberPaidAmount(e, selectedMemberId), 0);
+    const totalShare = reportExpenses.reduce((sum, e) => sum + getMemberShareAmount(e, selectedMemberId), 0);
+    const remaining = balances.find((b) => b.memberId === selectedMemberId)?.balance ?? totalPaid - totalShare;
+    return { totalPaid, totalShare, net: totalPaid - totalShare, remaining };
+  }, [reportExpenses, selectedMemberId, balances]);
+
   const categoryRows = Object.entries(
     reportExpenses.reduce<Record<string, { amount: number; count: number }>>((acc, expense) => {
+      const value = reportType === 'individual' ? getMemberShareAmount(expense, selectedMemberId) : expense.amount;
+      if (value <= 0) return acc;
       const current = acc[expense.category] ?? { amount: 0, count: 0 };
-      acc[expense.category] = { amount: current.amount + expense.amount, count: current.count + 1 };
+      acc[expense.category] = { amount: current.amount + value, count: current.count + 1 };
       return acc;
     }, {})
   )
-    .map(([category, data]) => ({
-      category,
-      count: data.count,
-      amount: data.amount,
-      percent: total ? (data.amount / total) * 100 : 0
-    }))
-    .sort((a, b) => b.amount - a.amount);
-  const personRows = members
-    .map((member) => {
-      const memberExpenses = reportExpenses.filter((expense) => getMemberPaidAmount(expense, member.id) > 0);
-      const amount = memberExpenses.reduce((sum, expense) => sum + getMemberPaidAmount(expense, member.id), 0);
+    .map(([category, data]) => {
+      const baseTotal = reportType === 'individual' ? individualStats.totalShare : total;
       return {
-        member,
-        amount,
-        count: memberExpenses.length,
-        percent: total ? (amount / total) * 100 : 0
+        category,
+        count: data.count,
+        amount: data.amount,
+        percent: baseTotal ? (data.amount / baseTotal) * 100 : 0
       };
     })
-    .filter((row) => row.amount > 0)
     .sort((a, b) => b.amount - a.amount);
+
+  const personRows = members
+    .map((member) => {
+      const paid = reportExpenses.reduce((sum, e) => sum + getMemberPaidAmount(e, member.id), 0);
+      const share = reportExpenses.reduce((sum, e) => sum + getMemberShareAmount(e, member.id), 0);
+      const billsIncluded = reportExpenses.filter(
+        (e) => getMemberPaidAmount(e, member.id) > 0 || getMemberShareAmount(e, member.id) > 0
+      ).length;
+      const billsPaid = reportExpenses.filter((e) => getMemberPaidAmount(e, member.id) > 0).length;
+      const net = paid - share;
+      const remaining = balances.find((b) => b.memberId === member.id)?.balance ?? net;
+      return { member, billsIncluded, billsPaid, paid, share, net, remaining };
+    })
+    .filter((row) => row.paid > 0 || row.share > 0)
+    .sort((a, b) => b.share - a.share || b.paid - a.paid);
+
+  const recurringItemRows = useMemo(() => {
+    const grouped = reportExpenses.reduce<
+      Record<string, { name: string; category: string; count: number; total: number }>
+    >((acc, expense) => {
+      const rawName = (
+        expense.notes?.trim() ||
+        expense.title?.trim() ||
+        expense.description?.trim() ||
+        expense.category
+      ).trim();
+      const key = rawName.toLowerCase();
+      const val = reportType === 'individual' ? getMemberShareAmount(expense, selectedMemberId) : expense.amount;
+      if (val <= 0) return acc;
+      const current = acc[key] ?? { name: rawName, category: expense.category, count: 0, total: 0 };
+      current.count += 1;
+      current.total += val;
+      acc[key] = current;
+      return acc;
+    }, {});
+
+    return Object.values(grouped)
+      .sort((a, b) => b.total - a.total || b.count - a.count)
+      .slice(0, 8)
+      .map((item) => ({ ...item, avg: item.count ? item.total / item.count : 0 }));
+  }, [reportExpenses, reportType, selectedMemberId]);
+
+  const monthlyRows = useMemo(() => {
+    const grouped = reportExpenses.reduce<
+      Record<string, { total: number; count: number; categories: Record<string, number> }>
+    >((acc, expense) => {
+      const key = expense.date.slice(0, 7);
+      const value = reportType === 'individual' ? getMemberShareAmount(expense, selectedMemberId) : expense.amount;
+      const current = acc[key] ?? { total: 0, count: 0, categories: {} };
+      current.total += value;
+      current.count += 1;
+      current.categories[expense.category] = (current.categories[expense.category] ?? 0) + value;
+      acc[key] = current;
+      return acc;
+    }, {});
+
+    return Object.entries(grouped)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([monthKey, stats]) => {
+        const topCat =
+          Object.entries(stats.categories).sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'None';
+        const label = new Date(`${monthKey}-01T00:00:00`).toLocaleDateString('en-US', {
+          month: 'short',
+          year: 'numeric'
+        });
+        return {
+          monthKey,
+          label,
+          count: stats.count,
+          total: stats.total,
+          avg: stats.count ? stats.total / stats.count : 0,
+          topCategory: topCat
+        };
+      });
+  }, [reportExpenses, reportType, selectedMemberId]);
+
+  const topExpenses = useMemo(
+    () =>
+      [...reportExpenses]
+        .sort((a, b) => {
+          const valA = reportType === 'individual' ? getMemberShareAmount(a, selectedMemberId) : a.amount;
+          const valB = reportType === 'individual' ? getMemberShareAmount(b, selectedMemberId) : b.amount;
+          return valB - valA;
+        })
+        .slice(0, 5),
+    [reportExpenses, reportType, selectedMemberId]
+  );
+
+  const settlementStatusRows = useMemo(
+    () =>
+      settlements.map((s) => [
+        memberName(members, s.from),
+        memberName(members, s.to),
+        currency.format(s.amount),
+        'Pending'
+      ]),
+    [settlements, members]
+  );
+  const settledTotal = useMemo(
+    () => settlementRecords.reduce((sum, r) => sum + r.amount, 0),
+    [settlementRecords]
+  );
+
   const highestCategory = categoryRows[0]?.category ?? 'None';
   const generatedAt = new Date().toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
   const selectedMemberName = memberName(members, selectedMemberId);
+  const formatNetLabel = (net: number) => {
+    if (Math.round(net) === 0) return 'Settled';
+    return net > 0 ? `+Gets ${currency.format(net)}` : `-Owes ${currency.format(Math.abs(net))}`;
+  };
+
+  const effectivePeriodLabel = reportCategory === 'all' ? periodLabel : `${periodLabel} · ${reportCategory}`;
+  const avgPerDay = (reportType === 'individual' ? individualStats.totalShare : total) / elapsedDays;
+  const avgPerPerson = personRows.length ? total / personRows.length : 0;
 
   const ensureGenerated = () => setGenerated(true);
+  const copyReportSummary = async () => {
+    ensureGenerated();
+    const lines: string[] = [
+      `*SplitNest Report* — ${reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`}`,
+      `Period: ${effectivePeriodLabel}`,
+      `Total: ${currency.format(reportType === 'individual' ? individualStats.totalShare : total)} (${reportExpenses.length} bills · ${currency.format(avgPerDay)}/day)`
+    ];
+
+    if (monthlyRows.length > 1) {
+      lines.push('', '*Monthly Breakdown:*');
+      monthlyRows.forEach((m) => lines.push(`• ${m.label}: ${currency.format(m.total)} (${m.count} bills)`));
+    }
+
+    if (reportType === 'group') {
+      lines.push('', '*Person-wise (Paid / Share / Remaining):*');
+      personRows.forEach((row) =>
+        lines.push(
+          `• ${row.member.name}: Paid ${currency.format(row.paid)} · Share ${currency.format(row.share)} · ${formatNetLabel(row.remaining)}`
+        )
+      );
+      lines.push('', `*Settlements (${settlementRecords.length} settled · ${currency.format(settledTotal)}):*`);
+      if (settlements.length === 0) {
+        lines.push('• All settled for this period');
+      } else {
+        settlements.forEach((s) =>
+          lines.push(`• ${memberName(members, s.from)} → ${memberName(members, s.to)}: ${currency.format(s.amount)}`)
+        );
+      }
+    } else {
+      lines.push(
+        `Paid: ${currency.format(individualStats.totalPaid)} · Remaining: ${formatNetLabel(individualStats.remaining)}`
+      );
+    }
+
+    if (categoryRows.length > 0) {
+      lines.push('', '*Top Categories:*');
+      categoryRows.slice(0, 4).forEach((c) => lines.push(`• ${c.category}: ${currency.format(c.amount)} (${c.percent.toFixed(0)}%)`));
+    }
+
+    await navigator.clipboard.writeText(lines.join('\n'));
+    setCopiedSummary(true);
+    window.setTimeout(() => setCopiedSummary(false), 2000);
+  };
+
   const downloadCsv = () => {
     ensureGenerated();
-    const rows = [
-      ['Date', 'Person Name', 'Category', 'Expense Description', 'Amount', 'Notes'],
-      ...reportExpenses.map((expense) => [
-        expense.date,
-        formatPayerSummary(members, expense),
-        expense.category,
-        expense.title || expense.description || expense.category,
-        String(expense.amount),
-        expense.notes ?? ''
-      ])
+    const sections: string[][] = [
+      ['SplitNest Expense Report', reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`, effectivePeriodLabel],
+      []
     ];
-    const csv = rows
+
+    if (monthlyRows.length > 1) {
+      sections.push(['Monthly Breakdown']);
+      sections.push(['Month', 'Bills', 'Total', 'Avg / Bill', 'Top Category']);
+      monthlyRows.forEach((m) =>
+        sections.push([m.label, String(m.count), String(Math.round(m.total)), String(Math.round(m.avg)), m.topCategory])
+      );
+      sections.push([]);
+    }
+
+    if (reportType === 'group') {
+      sections.push(['Person-wise Ledger']);
+      sections.push(['Person', 'Bills Included', 'Bills Paid', 'Total Paid', 'Actual Share', 'Net (Paid - Share)', 'Remaining']);
+      personRows.forEach((row) =>
+        sections.push([
+          row.member.name,
+          `${row.billsIncluded}/${reportExpenses.length}`,
+          String(row.billsPaid),
+          String(Math.round(row.paid)),
+          String(Math.round(row.share)),
+          formatNetLabel(row.net),
+          formatNetLabel(row.remaining)
+        ])
+      );
+      sections.push([]);
+    } else {
+      sections.push(['Personal Summary']);
+      sections.push(['Total Paid', 'Actual Share', 'Net (Paid - Share)', 'Remaining']);
+      sections.push([
+        String(Math.round(individualStats.totalPaid)),
+        String(Math.round(individualStats.totalShare)),
+        formatNetLabel(individualStats.net),
+        formatNetLabel(individualStats.remaining)
+      ]);
+      sections.push([]);
+    }
+
+    sections.push(['Category-wise Summary']);
+    sections.push(['Category', 'Transactions', 'Amount', 'Share %']);
+    categoryRows.forEach((row) =>
+      sections.push([row.category, String(row.count), String(Math.round(row.amount)), `${row.percent.toFixed(1)}%`])
+    );
+
+    if (recurringItemRows.length > 0) {
+      sections.push([]);
+      sections.push(['Top Recurring Items']);
+      sections.push(['Item / Note', 'Category', 'Bills', 'Total', 'Avg']);
+      recurringItemRows.forEach((item) =>
+        sections.push([item.name, item.category, String(item.count), String(Math.round(item.total)), String(Math.round(item.avg))])
+      );
+    }
+
+    if (includeDetails) {
+      sections.push([]);
+      sections.push(['Detailed Expense Records']);
+      if (reportType === 'individual') {
+        sections.push(['Date', 'Paid By', 'Category', 'Description', 'Bill Total', 'They Paid', 'My Share', 'Split', 'Notes']);
+        reportExpenses.forEach((expense) =>
+          sections.push([
+            expense.date,
+            formatPayerSummary(members, expense),
+            expense.category,
+            expense.title || expense.description || expense.category,
+            String(expense.amount),
+            String(getMemberPaidAmount(expense, selectedMemberId)),
+            String(getMemberShareAmount(expense, selectedMemberId)),
+            formatParticipantsLabel(expense),
+            expense.notes ?? ''
+          ])
+        );
+      } else {
+        sections.push(['Date', 'Paid By', 'Category', 'Description', 'Amount', 'Split', 'Notes']);
+        reportExpenses.forEach((expense) =>
+          sections.push([
+            expense.date,
+            formatPayerSummary(members, expense),
+            expense.category,
+            expense.title || expense.description || expense.category,
+            String(expense.amount),
+            formatParticipantsLabel(expense),
+            expense.notes ?? ''
+          ])
+        );
+      }
+    }
+
+    const csv = sections
       .map((row) => row.map((cell) => `"${String(cell).replace(/"/g, '""')}"`).join(','))
       .join('\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8' });
@@ -2205,16 +2511,27 @@ function ReportsScreen({
     ensureGenerated();
     const html = buildReportHtml({
       reportType,
-      periodLabel,
+      periodLabel: effectivePeriodLabel,
       generatedAt,
       selectedMemberName,
       total,
+      avgPerDay,
+      avgPerPerson,
+      individualStats,
       transactionCount: reportExpenses.length,
       categoryRows,
       personRows,
+      monthlyRows,
+      recurringItemRows,
+      topExpenses,
+      settlementStatusRows,
+      settledCount: settlementRecords.length,
+      settledTotal,
       highestCategory,
       expenses: reportExpenses,
-      members
+      members,
+      selectedMemberId,
+      includeDetails
     });
     printReportHtml(html);
   };
@@ -2225,8 +2542,8 @@ function ReportsScreen({
       <div className="grid gap-4 rounded-xl border-2 border-line bg-surface p-5 lg:grid-cols-2">
         <div>
           <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Report Period</label>
-          <div className="grid grid-cols-2 gap-2">
-            {(['weekly', 'monthly'] as PeriodMode[]).map((mode) => (
+          <div className="grid grid-cols-3 gap-2">
+            {(['weekly', 'monthly', 'yearly'] as PeriodMode[]).map((mode) => (
               <button
                 key={mode}
                 className={`rounded-lg border-2 px-4 py-3 font-semibold capitalize ${
@@ -2251,6 +2568,19 @@ function ReportsScreen({
             <option value="individual">Individual</option>
           </select>
         </div>
+        <div>
+          <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Category Filter</label>
+          <select
+            className="my-input w-full"
+            value={reportCategory}
+            onChange={(event) => setReportCategory(event.target.value)}
+          >
+            <option value="all">All Categories</option>
+            {availableCategories.map((cat) => (
+              <option key={cat} value={cat}>{cat}</option>
+            ))}
+          </select>
+        </div>
         {reportType === 'individual' && (
           <div>
             <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-inkMuted">Person</label>
@@ -2261,7 +2591,18 @@ function ReportsScreen({
             </select>
           </div>
         )}
-        <div className="grid gap-2 sm:grid-cols-3 lg:col-span-2">
+        <div className="lg:col-span-2">
+          <label className="inline-flex cursor-pointer items-center gap-2.5 text-sm font-medium text-ink">
+            <input
+              type="checkbox"
+              checked={includeDetails}
+              onChange={(event) => setIncludeDetails(event.target.checked)}
+              className="size-4 accent-brand"
+            />
+            <span>Include detailed expense records (uncheck for Summary-only PDF/Excel)</span>
+          </label>
+        </div>
+        <div className="grid gap-2 sm:grid-cols-2 lg:col-span-2 lg:grid-cols-4">
           <button className="my-btn flex items-center justify-center gap-2 py-3" onClick={ensureGenerated}>
             <FileText size={20} /> GENERATE
           </button>
@@ -2270,6 +2611,14 @@ function ReportsScreen({
           </button>
           <button className="my-btn flex items-center justify-center gap-2 py-3" onClick={downloadCsv}>
             <Download size={20} /> EXCEL
+          </button>
+          <button
+            type="button"
+            className="flex items-center justify-center gap-2 rounded-xl border border-lineStrong bg-surface2 px-4 py-3 text-sm font-semibold text-ink transition hover:border-brand hover:text-brandText"
+            onClick={() => void copyReportSummary()}
+          >
+            {copiedSummary ? <Check size={18} className="text-positive" /> : <Copy size={18} />}
+            {copiedSummary ? 'COPIED!' : 'WHATSAPP SUMMARY'}
           </button>
         </div>
       </div>
@@ -2280,41 +2629,136 @@ function ReportsScreen({
             <div>
               <p className="font-serif text-3xl font-bold italic text-brandText">SplitNest</p>
               <p className="mt-1 text-xl font-semibold">Expense Report</p>
-              <p className="text-sm text-inkMuted">{reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`} · {periodLabel}</p>
+              <p className="text-sm text-inkMuted">{reportType === 'group' ? 'Group' : `Individual: ${selectedMemberName}`} · {effectivePeriodLabel}</p>
             </div>
             <p className="text-sm text-inkMuted">Generated {generatedAt}</p>
           </div>
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-            <ReportMetric label="Total Expenses" value={currency.format(total)} />
-            <ReportMetric label="Transactions" value={String(reportExpenses.length)} />
-            <ReportMetric label="Categories" value={String(categoryRows.length)} />
-            <ReportMetric label="Top Category" value={highestCategory} />
-            <ReportMetric label="Average" value={currency.format(reportExpenses.length ? total / reportExpenses.length : 0)} />
-          </div>
+          {reportType === 'individual' ? (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <ReportMetric label="Personal Share" value={currency.format(individualStats.totalShare)} />
+              <ReportMetric label="Total Paid" value={currency.format(individualStats.totalPaid)} />
+              <ReportMetric label="Remaining" value={formatNetLabel(individualStats.remaining)} />
+              <ReportMetric label="Bills Involved" value={String(reportExpenses.length)} />
+              <ReportMetric label="Avg / Day" value={currency.format(avgPerDay)} />
+              <ReportMetric label="Top Category" value={highestCategory} />
+            </div>
+          ) : (
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-6">
+              <ReportMetric label="Total Expenses" value={currency.format(total)} />
+              <ReportMetric label="Transactions" value={String(reportExpenses.length)} />
+              <ReportMetric label="Avg / Day" value={currency.format(avgPerDay)} />
+              <ReportMetric
+                label={monthlyRows.length > 1 ? 'Avg / Month' : 'Avg / Person'}
+                value={currency.format(monthlyRows.length > 1 ? total / monthlyRows.length : avgPerPerson)}
+              />
+              <ReportMetric label="Top Category" value={highestCategory} />
+              <ReportMetric label="Avg / Bill" value={currency.format(reportExpenses.length ? total / reportExpenses.length : 0)} />
+            </div>
+          )}
+          {monthlyRows.length > 1 && (
+            <ReportTable
+              title="Monthly Breakdown"
+              headers={['Month', 'Bills', 'Total', 'Avg / Bill', 'Top Category']}
+              rows={monthlyRows.map((m) => [
+                m.label,
+                String(m.count),
+                currency.format(m.total),
+                currency.format(m.avg),
+                m.topCategory
+              ])}
+            />
+          )}
+          {reportType === 'group' && (
+            <ReportTable
+              title="Person-wise Ledger (Paid vs Share)"
+              headers={['Person', 'Bills Included', 'Total Paid', 'Actual Share', 'Net (Paid − Share)', 'Remaining']}
+              rows={personRows.map((row) => [
+                row.member.name,
+                `${row.billsIncluded}/${reportExpenses.length} (${row.billsPaid} paid)`,
+                currency.format(row.paid),
+                currency.format(row.share),
+                formatNetLabel(row.net),
+                formatNetLabel(row.remaining)
+              ])}
+            />
+          )}
+          {reportType === 'group' && (
+            <div className="space-y-2">
+              <ReportTable
+                title={`Settlement Status (${settlementRecords.length} settled · ${currency.format(settledTotal)})`}
+                headers={['From', 'To', 'Amount', 'Status']}
+                rows={
+                  settlementStatusRows.length > 0
+                    ? settlementStatusRows
+                    : [['All members', '—', currency.format(0), 'All settled for this period']]
+                }
+              />
+            </div>
+          )}
           <ReportTable
             title="Category-wise Summary"
             headers={['Category', 'Transactions', 'Amount', 'Share']}
             rows={categoryRows.map((row) => [row.category, String(row.count), currency.format(row.amount), `${row.percent.toFixed(1)}%`])}
           />
-          {reportType === 'group' && (
+          {recurringItemRows.length > 0 && (
             <ReportTable
-              title="Person-wise Summary"
-              headers={['Person', 'Transactions', 'Amount', 'Contribution']}
-              rows={personRows.map((row) => [row.member.name, String(row.count), currency.format(row.amount), `${row.percent.toFixed(1)}%`])}
+              title="Top Recurring Items (By Notes / Title)"
+              headers={['Item / Note', 'Category', 'Bills', 'Total', 'Avg']}
+              rows={recurringItemRows.map((item) => [
+                item.name,
+                item.category,
+                String(item.count),
+                currency.format(item.total),
+                currency.format(item.avg)
+              ])}
             />
           )}
-          <ReportTable
-            title="Detailed Expense Records"
-            headers={['Date', 'Person', 'Category', 'Description', 'Amount', 'Notes']}
-            rows={reportExpenses.map((expense) => [
-              expense.date,
-              formatPayerSummary(members, expense),
-              expense.category,
-              expense.title || expense.description || expense.category,
-              currency.format(expense.amount),
-              expense.notes ?? '-'
-            ])}
-          />
+          {topExpenses.length > 0 && (
+            <ReportTable
+              title="Top 5 Highest Expenses"
+              headers={['Date', 'Description', 'Paid By', 'Category', reportType === 'individual' ? 'My Share' : 'Amount']}
+              rows={topExpenses.map((expense) => [
+                expense.date,
+                expense.title || expense.description || expense.category,
+                formatPayerSummary(members, expense),
+                expense.category,
+                currency.format(
+                  reportType === 'individual' ? getMemberShareAmount(expense, selectedMemberId) : expense.amount
+                )
+              ])}
+            />
+          )}
+          {includeDetails && (
+            <ReportTable
+              title="Detailed Expense Records"
+              headers={
+                reportType === 'individual'
+                  ? ['Date', 'Paid By', 'Category', 'Description', 'Bill Total', 'My Share', 'Split']
+                  : ['Date', 'Paid By', 'Category', 'Description', 'Amount', 'Split', 'Notes']
+              }
+              rows={
+                reportType === 'individual'
+                  ? reportExpenses.map((expense) => [
+                      expense.date,
+                      formatPayerSummary(members, expense),
+                      expense.category,
+                      expense.title || expense.description || expense.category,
+                      currency.format(expense.amount),
+                      currency.format(getMemberShareAmount(expense, selectedMemberId)),
+                      formatParticipantsLabel(expense)
+                    ])
+                  : reportExpenses.map((expense) => [
+                      expense.date,
+                      formatPayerSummary(members, expense),
+                      expense.category,
+                      expense.title || expense.description || expense.category,
+                      currency.format(expense.amount),
+                      formatParticipantsLabel(expense),
+                      expense.notes ?? '-'
+                    ])
+              }
+            />
+          )}
         </div>
       )}
 
@@ -2410,24 +2854,46 @@ function buildReportHtml({
   generatedAt,
   selectedMemberName,
   total,
+  avgPerDay,
+  avgPerPerson,
+  individualStats,
   transactionCount,
   categoryRows,
   personRows,
+  monthlyRows,
+  recurringItemRows,
+  topExpenses,
+  settlementStatusRows,
+  settledCount,
+  settledTotal,
   highestCategory,
   expenses,
-  members
+  members,
+  selectedMemberId,
+  includeDetails
 }: {
   reportType: 'group' | 'individual';
   periodLabel: string;
   generatedAt: string;
   selectedMemberName: string;
   total: number;
+  avgPerDay: number;
+  avgPerPerson: number;
+  individualStats: { totalPaid: number; totalShare: number; net: number; remaining: number };
   transactionCount: number;
   categoryRows: { category: string; count: number; amount: number; percent: number }[];
-  personRows: { member: { name: string }; amount: number; count: number; percent: number }[];
+  personRows: { member: { name: string }; billsIncluded: number; billsPaid: number; paid: number; share: number; net: number; remaining: number }[];
+  monthlyRows: { label: string; count: number; total: number; avg: number; topCategory: string }[];
+  recurringItemRows: { name: string; category: string; count: number; total: number; avg: number }[];
+  topExpenses: Expense[];
+  settlementStatusRows: string[][];
+  settledCount: number;
+  settledTotal: number;
   highestCategory: string;
   expenses: Expense[];
   members: ReturnType<typeof useSplitNestStore.getState>['members'];
+  selectedMemberId: string;
+  includeDetails: boolean;
 }) {
   const rowHtml = (cells: string[]) => `<tr>${cells.map((cell) => `<td>${escapeHtml(cell)}</td>`).join('')}</tr>`;
   const tableHtml = (title: string, headers: string[], rows: string[][]) => `
@@ -2438,6 +2904,18 @@ function buildReportHtml({
         <tbody>${rows.length ? rows.map(rowHtml).join('') : `<tr><td colspan="${headers.length}">No data for this period.</td></tr>`}</tbody>
       </table>
     </section>`;
+  const getShare = (expense: Expense) =>
+    expense.participants.find((p) => p.memberId === selectedMemberId)?.share ?? 0;
+  const formatSplit = (expense: Expense) => {
+    const included = expense.participants.filter((p) => p.share > 0);
+    if (members.length > 0 && included.length >= members.length) return `All (${members.length})`;
+    if (included.length <= 2) return included.map((p) => memberName(members, p.memberId).split(' ')[0]).join(', ') || '-';
+    return `${included.length}/${members.length}`;
+  };
+  const formatNet = (net: number) => {
+    if (Math.round(net) === 0) return 'Settled';
+    return net > 0 ? `+Gets ${currency.format(net)}` : `-Owes ${currency.format(Math.abs(net))}`;
+  };
 
   return `<!doctype html>
 <html>
@@ -2449,7 +2927,7 @@ function buildReportHtml({
     header { border-bottom: 3px solid #2f3a45; margin-bottom: 24px; padding-bottom: 18px; }
     .brand { color: #2f3a45; font-size: 30px; font-style: italic; font-weight: 700; }
     .meta { color: #52606d; margin-top: 6px; }
-    .summary { display: grid; gap: 12px; grid-template-columns: repeat(5, 1fr); margin: 18px 0 24px; }
+    .summary { display: grid; gap: 12px; grid-template-columns: repeat(3, 1fr); margin: 18px 0 24px; }
     .card { border: 1px solid #d9e2ec; border-radius: 8px; padding: 12px; }
     .label { color: #627d98; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
     .value { font-size: 18px; font-weight: 700; margin-top: 8px; }
@@ -2468,24 +2946,33 @@ function buildReportHtml({
     <div class="meta">${escapeHtml(reportType === 'group' ? 'Group Report' : `Individual Report · ${selectedMemberName}`)}</div>
     <div class="meta">Period: ${escapeHtml(periodLabel)} · Generated: ${escapeHtml(generatedAt)}</div>
   </header>
-  <section class="summary">
-    <div class="card"><div class="label">Total Expenses</div><div class="value">${currency.format(total)}</div></div>
-    <div class="card"><div class="label">Transactions</div><div class="value">${transactionCount}</div></div>
-    <div class="card"><div class="label">Categories</div><div class="value">${categoryRows.length}</div></div>
-    <div class="card"><div class="label">Top Category</div><div class="value">${escapeHtml(highestCategory)}</div></div>
-    <div class="card"><div class="label">Average</div><div class="value">${currency.format(transactionCount ? total / transactionCount : 0)}</div></div>
-  </section>
+  ${
+    reportType === 'individual'
+      ? `<section class="summary">
+          <div class="card"><div class="label">Personal Share</div><div class="value">${currency.format(individualStats.totalShare)}</div></div>
+          <div class="card"><div class="label">Total Paid</div><div class="value">${currency.format(individualStats.totalPaid)}</div></div>
+          <div class="card"><div class="label">Remaining</div><div class="value">${escapeHtml(formatNet(individualStats.remaining))}</div></div>
+          <div class="card"><div class="label">Bills Involved</div><div class="value">${transactionCount}</div></div>
+          <div class="card"><div class="label">Avg / Day</div><div class="value">${currency.format(avgPerDay)}</div></div>
+          <div class="card"><div class="label">Top Category</div><div class="value">${escapeHtml(highestCategory)}</div></div>
+        </section>`
+      : `<section class="summary">
+          <div class="card"><div class="label">Total Expenses</div><div class="value">${currency.format(total)}</div></div>
+          <div class="card"><div class="label">Transactions</div><div class="value">${transactionCount}</div></div>
+          <div class="card"><div class="label">Avg / Day</div><div class="value">${currency.format(avgPerDay)}</div></div>
+          <div class="card"><div class="label">${monthlyRows.length > 1 ? 'Avg / Month' : 'Avg / Person'}</div><div class="value">${currency.format(monthlyRows.length > 1 ? total / monthlyRows.length : avgPerPerson)}</div></div>
+          <div class="card"><div class="label">Top Category</div><div class="value">${escapeHtml(highestCategory)}</div></div>
+          <div class="card"><div class="label">Avg / Bill</div><div class="value">${currency.format(transactionCount ? total / transactionCount : 0)}</div></div>
+        </section>`
+  }
+  ${monthlyRows.length > 1 ? tableHtml('Monthly Breakdown', ['Month', 'Bills', 'Total', 'Avg / Bill', 'Top Category'], monthlyRows.map((m) => [m.label, String(m.count), currency.format(m.total), currency.format(m.avg), m.topCategory])) : ''}
+  ${reportType === 'group' ? tableHtml('Person-wise Ledger (Paid vs Share)', ['Person', 'Bills Included', 'Total Paid', 'Actual Share', 'Net (Paid - Share)', 'Remaining'], personRows.map((row) => [row.member.name, `${row.billsIncluded}/${transactionCount} (${row.billsPaid} paid)`, currency.format(row.paid), currency.format(row.share), formatNet(row.net), formatNet(row.remaining)])) : ''}
+  ${reportType === 'group' ? tableHtml(`Settlement Status (${settledCount} settled · ${currency.format(settledTotal)})`, ['From', 'To', 'Amount', 'Status'], settlementStatusRows.length > 0 ? settlementStatusRows : [['All members', '—', currency.format(0), 'All settled for this period']]) : ''}
   ${tableHtml('Category-wise Summary', ['Category', 'Transactions', 'Amount', 'Share'], categoryRows.map((row) => [row.category, String(row.count), currency.format(row.amount), `${row.percent.toFixed(1)}%`]))}
-  ${reportType === 'group' ? tableHtml('Person-wise Summary', ['Person', 'Transactions', 'Amount', 'Contribution'], personRows.map((row) => [row.member.name, String(row.count), currency.format(row.amount), `${row.percent.toFixed(1)}%`])) : ''}
-  ${tableHtml('Detailed Expense Records', ['Date', 'Person', 'Category', 'Description', 'Amount', 'Notes'], expenses.map((expense) => [
-    expense.date,
-    formatPayerSummary(members, expense),
-    expense.category,
-    expense.title || expense.description || expense.category,
-    currency.format(expense.amount),
-    expense.notes ?? '-'
-  ]))}
-  <footer><strong>Grand Total: ${currency.format(total)}</strong><span>${escapeHtml(generatedAt)} · SplitNest</span></footer>
+  ${recurringItemRows.length > 0 ? tableHtml('Top Recurring Items (By Notes / Title)', ['Item / Note', 'Category', 'Bills', 'Total', 'Avg'], recurringItemRows.map((item) => [item.name, item.category, String(item.count), currency.format(item.total), currency.format(item.avg)])) : ''}
+  ${topExpenses.length > 0 ? tableHtml('Top 5 Highest Expenses', ['Date', 'Description', 'Paid By', 'Category', reportType === 'individual' ? 'My Share' : 'Amount'], topExpenses.map((expense) => [expense.date, expense.title || expense.description || expense.category, formatPayerSummary(members, expense), expense.category, currency.format(reportType === 'individual' ? getShare(expense) : expense.amount)])) : ''}
+  ${includeDetails ? tableHtml('Detailed Expense Records', reportType === 'individual' ? ['Date', 'Paid By', 'Category', 'Description', 'Bill Total', 'My Share', 'Split'] : ['Date', 'Paid By', 'Category', 'Description', 'Amount', 'Split', 'Notes'], reportType === 'individual' ? expenses.map((expense) => [expense.date, formatPayerSummary(members, expense), expense.category, expense.title || expense.description || expense.category, currency.format(expense.amount), currency.format(getShare(expense)), formatSplit(expense)]) : expenses.map((expense) => [expense.date, formatPayerSummary(members, expense), expense.category, expense.title || expense.description || expense.category, currency.format(expense.amount), formatSplit(expense), expense.notes ?? '-'])) : ''}
+  <footer><strong>Grand Total: ${currency.format(reportType === 'individual' ? individualStats.totalShare : total)}</strong><span>${escapeHtml(generatedAt)} · SplitNest</span></footer>
 </body>
 </html>`;
 }

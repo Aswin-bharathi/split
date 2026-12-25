@@ -494,7 +494,7 @@ export const isSettlementRecordInPeriod = (recordPeriodKey: string, selectedPeri
   const record = parsePeriodKey(recordPeriodKey);
   const selected = parsePeriodKey(selectedPeriodKey);
   if (!record || !selected) return recordPeriodKey === selectedPeriodKey;
-  if (selected.mode === 'monthly') {
+  if (selected.mode === 'monthly' || selected.mode === 'yearly') {
     return record.start <= selected.end && record.end >= selected.start;
   }
   return record.start >= selected.start && record.end <= selected.end;
@@ -506,7 +506,7 @@ const getEffectivePeriodScope = (state: SplitNestState, expenses: Expense[], per
     return { effectiveExpenses: expenses, relevantRecords };
   }
   const selected = parsePeriodKey(periodKey);
-  if (!selected || selected.mode !== 'monthly') {
+  if (!selected || (selected.mode !== 'monthly' && selected.mode !== 'yearly')) {
     return { effectiveExpenses: expenses, relevantRecords };
   }
 
